@@ -1,5 +1,5 @@
 /* Run with: node test.js   Checks every question template many times. */
-require('./js/core.js'); require('./js/math.js'); require('./js/ela.js');
+require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js');
 const SS = globalThis.SS; let n = 0; const bad = new Map();
 const fail = (w, m, q) => { const k = w + ': ' + m; if (!bad.has(k)) bad.set(k, q && q.q); };
 const val = s => { const m = String(s).match(/^<span class="fr"><b>(\d+)<\/b><i>\/<\/i><b>(\d+)<\/b><\/span>$/); return m ? m[1] / m[2] : null; };
@@ -10,6 +10,7 @@ function check(q, w) {
   if (q.t === 'num' && !(Number.isInteger(q.a) && q.a >= 0)) fail(w, 'answer ' + q.a, q);
   if (q.t === 'frac' && !(q.a[0] > 0 && q.a[1] > 0 && q.a.every(Number.isInteger))) fail(w, 'fraction ' + q.a, q);
   if (q.t === 'mc') { if (q.opts.length < 3 || q.a < 0 || new Set(q.opts).size !== q.opts.length) fail(w, 'options ' + q.opts, q); const v = q.opts.map(val); if (v[q.a] !== null && v.filter(x => x === v[q.a]).length > 1) fail(w, 'two equal fractions', q); }
+  if (q.t === 'two' && q.parts.some((p, i) => p.opts.length < 3 || !(p.opts[q.a[i]]) || new Set(p.opts).size !== p.opts.length)) fail(w, 'two-part', q);
   if (q.t === 'multi' && (q.a.length < 2 || q.a.length >= q.opts.length || new Set(q.opts).size !== q.opts.length)) fail(w, 'multi ' + q.opts, q);
   if (q.t === 'grid' && (q.rows.length < 3 || new Set(q.rows).size !== q.rows.length)) fail(w, 'grid', q);
   if (q.t === 'num') { /* independently evaluate plain equations such as "7 × 8 = ?" */

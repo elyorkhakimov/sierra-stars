@@ -58,8 +58,9 @@
   let db, saveOK = true;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { saveOK = false; }
   if (!db || !db.players) db = { device: rid(), active: null, players: {}, sound: true };
+  Object.values(db.players).forEach(p => { p.off = p.off || {}; }); /* players saved by an earlier version */
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saveOK = true; } catch (e) { saveOK = false; } };
-  const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, seen: {}, missed: [], drafts: {} });
+  const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, off: {}, seen: {}, missed: [], drafts: {} });
   const me = () => db.players[db.active];
   const mine = p => p.dev[db.device] || (p.dev[db.device] = { points: 0, rounds: 0, tests: 0, fixed: 0, stats: {} });
   const tot = (p, k) => Object.values(p.dev).reduce((a, d) => a + (d[k] || 0), 0);
@@ -78,7 +79,7 @@
   /* ---------- Moving progress to another device ---------- */
   const enc = o => { let s = ''; new TextEncoder().encode(JSON.stringify(o)).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const dec = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0))));
-  const pack = p => enc({ v: 1, id: p.id, name: p.name, av: p.av, dev: p.dev, stars: p.stars, badges: p.badges, days: p.days, wrote: p.wrote });
+  const pack = p => enc({ v: 1, id: p.id, name: p.name, av: p.av, dev: p.dev, stars: p.stars, badges: p.badges, days: p.days, wrote: p.wrote, off: p.off });
   function unpack(text) { /* Treat the code as untrusted: keep only known fields with sane values. */
     const m = String(text).trim().match(/(?:#add=)?([A-Za-z0-9_-]{20,})$/); if (!m) return null;
     let o; try { o = dec(m[1]); } catch (e) { return null; }
@@ -90,13 +91,14 @@
     BADGES.forEach(b => { if (o.badges && o.badges[b[0]]) p.badges[b[0]] = 1; });
     if (Array.isArray(o.days)) p.days = [...new Set(o.days.map(x => int(x, 1e5)))].slice(-800);
     SS.ela.writing.flat().forEach(w => { if (o.wrote && o.wrote[w.id]) p.wrote[w.id] = 1; });
+    Object.values(SS.official.ids).flat().forEach(i => { if (o.off && o.off[i]) p.off[i] = 1; });
     return p;
   }
   function merge(p) {
     const q = db.players[p.id]; if (!q) { db.players[p.id] = p; return; }
     Object.entries(p.dev).forEach(([d, x]) => { const y = q.dev[d]; if (!y) { q.dev[d] = x; return; } ['points', 'rounds', 'tests', 'fixed'].forEach(k => { y[k] = Math.max(y[k], x[k]); }); Object.entries(x.stats).forEach(([k, s]) => { const t = y.stats[k] || [0, 0]; if (s[1] > t[1]) y.stats[k] = s; }); });
     Object.entries(p.stars).forEach(([k, v]) => { q.stars[k] = Math.max(q.stars[k] || 0, v); });
-    Object.assign(q.badges, p.badges); Object.assign(q.wrote, p.wrote); q.days = [...new Set([...q.days, ...p.days])];
+    Object.assign(q.badges, p.badges); Object.assign(q.wrote, p.wrote); Object.assign(q.off, p.off); q.days = [...new Set([...q.days, ...p.days])];
   }
 
   /* ---------- Sound and speech ---------- */
@@ -125,7 +127,18 @@
   function questions(p, skill, level, n) { return SS.mathGens[skill] ? mathQs(skill, level, n) : SS.ela.bank[skill] ? bankQs(p, skill, level, n) : setQs(p, skill, level); }
 
   let round = null;
-  function startRound(skill, level) { round = { kind: 'practice', skill, level, qs: questions(me(), skill, level, 8), i: 0, marks: [], pts: 0 }; save(); go('round'); }
+  function startRound(skill, level) { round = { kind: 'practice', skill, level, qs: questions(me(), skill, level, 8), i: 0, marks: [], pts: 0 }; planOfficial(round); save(); go('round'); }
+  /* Now and then a Test Level round includes a card that opens a real sample question on the official site. */
+  function planOfficial(r) { const p = me(), left = SS.official.ids[r.skill].filter(i => !p.off[i]); if (r.level !== 0 || !left.length || navigator.onLine === false || Math.random() > .5) return; r.official = pick(left); r.officialAt = r.qs[0].set ? r.qs.length : 4; }
+  const offTag = '<p class="tag off">◆ Official example</p>';
+  function officialCard() {
+    const r = round, id = r.official; r.official = null; hush();
+    app.innerHTML = `<main class="card narrow">${offTag}<h1>Try a real sample question</h1><p>This one was written by the people who make the state test. It opens on their website in a new tab, so you can see what the real test looks like.</p><p>Answer it there, then come back here.</p><div class="acts"><a class="btn" id="offgo" href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer">Open the official question</a><button class="link" id="offskip">Skip</button></div><div class="acts"><button class="btn alt" id="offdone" hidden>I tried it! +10 points</button></div><p class="fine">It does not change your stars for this round.</p></main>`;
+    const next = () => { r.i < r.qs.length ? ask() : finish(); }; window.scrollTo(0, 0);
+    $('#offgo').onclick = () => { $('#offdone').hidden = false; }; $('#offskip').onclick = next;
+    $('#offdone').onclick = () => { triedOfficial(id); r.pts += 10; next(); };
+  }
+  function triedOfficial(id) { const p = me(); if (!p.off[id]) { p.off[id] = 1; mine(p).points += 10; touchDay(p); chime([523, 659, 784]); save(); top(); } }
   function startTest(sub) {
     const p = me(); const qs = sub === 'math' ? [...shuffle(MATH.filter(k => k !== 'task').flatMap(k => questions(p, k, 0, 2))), ...questions(p, 'task', 0)]
       : [...questions(p, 'story', 0), ...questions(p, 'info', 0), ...questions(p, 'listen', 0), ...shuffle(['vocab', 'grammar', 'edit'].flatMap(k => questions(p, k, 0, 3)))];
@@ -164,8 +177,8 @@
       app.innerHTML = `<main><section class="hero">${scene(p)}<div class="hi"><h1>${tried ? 'Welcome back' : 'Hello'}, ${esc(p.name)}!</h1><p><b>${rank(p)[1]}</b>${nx ? `. ${c(nx[0] - tot(p, 'points'))} points to ${nx[1]}` : ''}${s > 1 ? `. ${s} days in a row 🔥` : ''}</p>
         <button class="btn go" data-play="${k}:${l}">${tried ? 'Next up' : 'Start with'}: ${SKILLS[k][0]}<small>${LEVELS[l][0]}</small></button></div></section>
         ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
-        <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>23 questions, no hints</span></button>
-        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${SS.ela.writing.flat().length} finished</span></a></div>
+        <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>About 25 questions, no hints</span></button>
+        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${SS.ela.writing.flat().length} finished</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
         ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
     },
     rewards() {
@@ -192,6 +205,11 @@
       const p = me();
       app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2>${ws.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.kind}${p.wrote[w.id] ? ' ✓' : ''}</b>${w.prompt}</button>`).join('')}`).join('')}</main>`;
     },
+    official() {
+      const p = me(), list = keys => keys.map(k => `<div class="offrow"><b>${SKILLS[k][0]}</b><span>${SS.official.ids[k].map((id, i) => `<a href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer" data-off="${id}" aria-label="${SKILLS[k][0]}, official example ${i + 1}${p.off[id] ? ', tried' : ''}">◆ ${i + 1}${p.off[id] ? ' ✓' : ''}</a>`).join('')}</span></div>`).join('');
+      app.innerHTML = `<main class="page"><h1>Official examples</h1>${offTag}<p>These are real sample questions from the makers of the state test. Each one opens on their website in a new tab. You earn 10 points the first time you open each one.</p><p>You will also see this ◆ label now and then during Test Level rounds.</p><h2>Math</h2>${list(MATH)}<h2>English</h2>${list(ELA)}<p class="fine">The questions belong to Smarter Balanced and stay on its website, which has its own privacy policy and uses its own visitor tracking. Sierra Stars is not connected with Smarter Balanced.</p></main>`;
+      $$('[data-off]').forEach(a => { a.onclick = () => { triedOfficial(a.dataset.off); if (!a.textContent.includes('✓')) a.textContent += ' ✓'; }; });
+    },
     round: () => round ? ask() : go('home')
   };
   function writeOne(id) {
@@ -212,6 +230,7 @@
     const passage = s ? `<article class="passage" tabindex="0" aria-label="Passage"><h2>${s.title}</h2>${s.listen ? `<button class="btn play" id="play" ${canSpeak ? '' : 'hidden'}>▶ Play</button><p class="fine" id="lnote">${canSpeak ? 'Listen first. You can play it as many times as you like.' : 'This browser cannot read aloud, so ask someone to read this to you.'}</p>` : ''}<div id="words" ${showWords ? '' : 'hidden'}>${s.text}${s.v || ''}</div></article>` : '';
     let input;
     if (q.t === 'mc') input = `<div class="opts" role="radiogroup" aria-label="Choices">${q.opts.map((o, i) => `<label class="opt"><input type="radio" name="o" value="${i}"><span>${o}</span></label>`).join('')}</div>`;
+    else if (q.t === 'two') input = q.parts.map((x, j) => `<div class="part"><h2>Part ${'AB'[j]}</h2>${j ? `<p class="prompt-text">${x.q}</p>` : ''}<div class="opts" role="radiogroup" aria-label="Part ${'AB'[j]} choices">${x.opts.map((o, i) => `<label class="opt"><input type="radio" name="g${j}" value="${i}"><span>${o}</span></label>`).join('')}</div></div>`).join('');
     else if (q.t === 'multi') input = `<div class="opts">${q.opts.map((o, i) => `<label class="opt"><input type="checkbox" name="o" value="${i}"><span>${o}</span></label>`).join('')}</div>`;
     else if (q.t === 'num') input = `<div class="nums"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Your answer" maxlength="9">${q.unit ? `<span>${q.unit}</span>` : ''}</div>`;
     else if (q.t === 'frac') input = `<div class="fin"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Top number" maxlength="4"><hr><input id="d" inputmode="numeric" autocomplete="off" aria-label="Bottom number" maxlength="4"></div>`;
@@ -222,7 +241,7 @@
     f.onsubmit = e => { e.preventDefault(); r.done ? advance() : submit(q); };
     f.oninput = () => { if (!r.done) $$('.miss', f).forEach(x => x.classList.remove('miss')); };
     $('#quit').onclick = () => { if (r.i === 0 || confirm(test ? 'Leave the practice test? Your answers will not be saved.' : 'Leave this round? You keep your points, but the round will not earn stars.')) { round = null; hush(); go('home'); } };
-    if ($('#say')) $('#say').onclick = () => speak(plain(q.q) + '. ' + (q.opts || q.rows || []).map(plain).join('. '));
+    if ($('#say')) $('#say').onclick = () => speak(plain(q.q) + '. ' + (q.opts || q.rows || (q.parts || []).flatMap((x, j) => [...(j ? [x.q] : []), ...x.opts])).map(plain).join('. '));
     if ($('#play')) $('#play').onclick = () => { const b = $('#play'); if (b.dataset.on) { hush(); b.dataset.on = ''; b.textContent = '▶ Play again'; return; } b.dataset.on = 1; b.textContent = '■ Stop'; speak(plain(s.text), err => { if (!b.isConnected) return; b.dataset.on = ''; b.textContent = '▶ Play again'; if (err) { $('#words').hidden = false; $('#lnote').textContent = 'The voice is not working here, so you can read the words instead.'; } }); };
     const n = $('#n'); if (n && !s && matchMedia('(pointer:fine)').matches) n.focus(); else $('.prompt-text').focus({ preventScroll: true });
   }
@@ -232,15 +251,15 @@
     const int = s => { s = $(s).value.replace(/[,\s$]/g, ''); return /^\d+$/.test(s) ? +s : null; };
     if (q.t === 'num') return int('#n');
     if (q.t === 'frac') { const a = [int('#n'), int('#d')]; return a[0] === null || !a[1] ? null : a; }
-    const g = q.rows.map((_, i) => { const x = $(`input[name=g${i}]:checked`); return x ? +x.value : null; }); return g.includes(null) ? null : g;
+    const g = (q.rows || q.parts).map((_, i) => { const x = $(`input[name=g${i}]:checked`); return x ? +x.value : null; }); return g.includes(null) ? null : g;
   }
   const right = (q, a) => q.t === 'frac' ? a[0] * q.a[1] === a[1] * q.a[0] : JSON.stringify(a) === JSON.stringify(q.a);
-  const show = (q, a) => q.t === 'mc' ? q.opts[a] : q.t === 'multi' ? a.map(i => q.opts[i]).join('; ') : q.t === 'frac' ? SS.fr(a[0], a[1]) : q.t === 'num' ? c(a) + (q.unit ? ' ' + q.unit : '') : q.rows.map((x, i) => `${x} <b>${q.cols[a[i]]}</b>`).join('<br>');
+  const show = (q, a) => q.t === 'mc' ? q.opts[a] : q.t === 'multi' ? a.map(i => q.opts[i]).join('; ') : q.t === 'frac' ? SS.fr(a[0], a[1]) : q.t === 'num' ? c(a) + (q.unit ? ' ' + q.unit : '') : q.t === 'two' ? q.parts.map((x, i) => `<b>Part ${'AB'[i]}:</b> ${x.opts[a[i]]}`).join('<br>') : q.rows.map((x, i) => `${x} <b>${q.cols[a[i]]}</b>`).join('<br>');
   function record(q, first) { const p = me(), k = q.skill + ':' + q.level, s = mine(p).stats, t = s[k] || (s[k] = [0, 0]); t[1]++; if (first) t[0]++; touchDay(p); }
   function keepMissed(q) { const p = me(), k = x => x.q + (x.v || '') + (x.set ? x.set.title : ''); const o = JSON.parse(JSON.stringify(q)); p.missed = p.missed.filter(x => k(x) !== k(o)); p.missed.push(o); if (p.missed.length > 40) p.missed.shift(); }
   function submit(q) {
     const r = round, p = me(), fb = $('#fb'), a = read(q);
-    if (a === null) { fb.innerHTML = `<p class="note">${q.t === 'grid' ? 'Choose an answer in every row.' : q.t === 'num' ? 'Type a whole number.' : q.t === 'frac' ? 'Type a top number and a bottom number.' : 'Choose an answer first.'}</p>`; return; }
+    if (a === null) { fb.innerHTML = `<p class="note">${q.t === 'grid' ? 'Choose an answer in every row.' : q.t === 'two' ? 'Answer both parts.' : q.t === 'num' ? 'Type a whole number.' : q.t === 'frac' ? 'Type a top number and a bottom number.' : 'Choose an answer first.'}</p>`; return; }
     const ok = right(q, a);
     if (r.kind === 'test') { r.marks.push(ok ? 1 : 0); r.replies.push(a); r.i++; r.i < r.qs.length ? ask() : finishTest(); return; }
     r.tries++;
@@ -251,12 +270,13 @@
     save(); top();
     $$('form.q input').forEach(x => { x.disabled = true; });
     if (q.t === 'mc' || q.t === 'multi') $$('.opt').forEach((x, i) => { x.classList.remove('miss'); if ([].concat(q.a).includes(i)) x.classList.add('yes'); else if ($('input', x).checked) x.classList.add('miss'); });
+    if (q.t === 'two') $$('.part').forEach((d, j) => $$('.opt', d).forEach((x, i) => { x.classList.remove('miss'); if (i === q.a[j]) x.classList.add('yes'); else if ($('input', x).checked) x.classList.add('miss'); }));
     chime(ok ? [523, 659, 784] : [330, 294]);
     fb.innerHTML = `<div class="${ok ? 'good' : 'hint'}"><b>${ok ? `${r.tries === 1 ? pick(['Yes!', 'You got it!', 'Exactly right!', 'Great thinking!']) : 'You worked it out!'} +${pts} points` : 'Here is how it works.'}</b>${ok ? '' : `<p>Answer: ${show(q, q.a)}</p>`}<p>${q.why}</p></div>`;
     if (q.set && q.set.listen && r.i === r.qs.length - 1) $('#words').hidden = false;
     $('#ok').textContent = r.i + 1 < r.qs.length ? 'Next question' : 'See my stars'; $('#ok').focus(); $('#ok').scrollIntoView({ block: 'nearest' });
   }
-  function advance() { round.i++; round.i < round.qs.length ? ask() : finish(); }
+  function advance() { round.i++; if (round.official && round.i === round.officialAt) { officialCard(); return; } round.i < round.qs.length ? ask() : finish(); }
   function endHTML(b, before) { const p = me(), un = AVATARS.filter(a => a[1] > before && a[1] <= starSum(p)); return [...b.map(x => `<li><span aria-hidden="true">${x[1]}</span> New badge: <b>${x[2]}</b></li>`), ...un.map(a => `<li><span aria-hidden="true">${a[0]}</span> New animal: <b>${a[2]}</b></li>`)].join(''); }
   function finish() {
     hush(); const r = round, p = me(), score = r.marks.reduce((a, b) => a + b, 0) / r.marks.length, before = starSum(p), ones = r.marks.filter(x => x === 1).length; mine(p).rounds++;

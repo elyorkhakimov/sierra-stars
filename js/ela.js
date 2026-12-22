@@ -415,6 +415,7 @@ Thank you.`), qs: [
 
   const DEFAULT_HINTS = { vocab: 'Look for clues in the other words. Try each choice in the sentence.', grammar: 'Read each choice aloud. Listen for the one that sounds and looks right.', edit: 'Think about what the reader needs. Which choice does that job best?' };
   function build(row, id, hint) {
+    if (row.two) return Object.assign(SS.two(...row.two, row.hint || hint, row.why), { id });
     const [q, right, wrong, why, h] = row;
     const o = Array.isArray(right) ? SS.multi(q, right, wrong, h || hint, why) : SS.mc(q, right, wrong, h || hint, why);
     o.id = id; return o;

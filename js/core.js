@@ -29,6 +29,7 @@
     const opts = shuffle([...rights, ...wrongs]);
     return { t: 'multi', q, opts, a: opts.map((o, i) => rights.includes(o) ? i : -1).filter(i => i >= 0), hint, why, v };
   }
+  function two(qa, ra, wa, qb, rb, wb, hint, why) { const x = mc(qa, ra, wa), y = mc(qb, rb, wb); return { t: 'two', q: qa, parts: [{ q: qa, opts: x.opts }, { q: qb, opts: y.opts }], a: [x.a, y.a], hint, why }; }
   const num = (q, a, hint, why, v, unit) => ({ t: 'num', q, a, hint, why, v, unit });
   const frac = (q, n, d, hint, why, v) => ({ t: 'frac', q, a: [n, d], hint, why, v });
   const grid = (q, rows, hint, why, v, cols) => { rows = shuffle(rows); return { t: 'grid', q, rows: rows.map(r => r[0]), a: rows.map(r => r[1] ? 0 : 1), cols: cols || ['True', 'False'], hint, why, v }; };
@@ -99,5 +100,5 @@
     }
   };
   const NAMES = ['Mateo', 'Priya', 'Kai', 'Sofia', 'Omar', 'Lily', 'Diego', 'Mei', 'Ava', 'Noah', 'Zara', 'Leo', 'Amara', 'Ben'];
-  Object.assign(SS, { R, pick, shuffle, some, c, range, gcd, fr, clock12, mc, multi, num, frac, grid, pic, NAMES });
+  Object.assign(SS, { R, pick, shuffle, some, c, range, gcd, fr, clock12, mc, multi, two, num, frac, grid, pic, NAMES });
 })(typeof window !== 'undefined' ? window : globalThis);

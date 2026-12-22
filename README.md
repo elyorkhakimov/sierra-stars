@@ -19,7 +19,8 @@ Not sure how a skill works? Press **See a tip** under its name.
 
 - **Where to start:** Test Level is grade 3. Move to Harder after two or three stars, then to Much Harder.
 - **See progress:** tap the animal at the top right for scores by skill.
-- **Practice tests:** 23 questions, no hints, with answers explained at the end. The result is practice, not a predicted score.
+- **Practice tests:** about 25 questions, no hints, with answers explained at the end. The result is practice, not a predicted score.
+- **Official examples:** cards marked ◆ open real sample questions on the Smarter Balanced website, so your child can see the real test's wording and screens. Those questions are copyrighted, so they are linked, not copied. All other questions here are original.
 - **Writing desk:** the app cannot grade writing, so please read it together.
 - **More than one child:** tap the animal, then **Add a player**.
 - **Another device:** tap the animal, then **Copy link**, and open that link on the other device. Stars and points are combined. Repeat this whenever you want to update the other device.
@@ -37,8 +38,8 @@ A second-try answer counts as half. A round earns 1 star at 60%, 2 at 80%, and 3
 
 ## Privacy
 
-There are no accounts, ads or trackers. Progress is saved only in the browser on each device, so clearing browser data erases it. A transfer link contains the nickname and scores, so share it only with yourself.
+The app has no accounts, ads or trackers. The ◆ official example links open the Smarter Balanced website, which has its own privacy policy and visitor tracking. Progress is saved only in the browser on each device, so clearing browser data erases it. A transfer link contains the nickname and scores, so share it only with yourself.
 
 ## Changing the questions
 
-There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js`. Run `node test.js` after a change.
+There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js` and `js/ela-more.js`. Links to official examples are in `js/official.js`. Run `node test.js` after a change.

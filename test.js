@@ -1,5 +1,5 @@
 /* Run with: node test.js   Checks every question template many times. */
-require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/examples.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
+require('./js/core.js'); require('./js/ways.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/examples.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
 const SS = globalThis.SS; let n = 0; const bad = new Map();
 const fail = (w, m, q) => { const k = w + ': ' + m; if (!bad.has(k)) bad.set(k, q && q.q); };
 const val = s => { const m = String(s).match(/^<span class="fr"><b>(\d+)<\/b><i>\/<\/i><b>(\d+)<\/b><\/span>$/); return m ? m[1] / m[2] : null; };
@@ -38,6 +38,20 @@ for (const [s, lv] of Object.entries(SS.mathGens)) lv.forEach((ts, l) => ts.forE
     st.forEach(z => ev(z).forEach(([e, ok]) => { sums++; if (!ok) fail(w, 'wrong sum: ' + e, x); })); last = x; } }));
 SS.mathTasks.forEach(ts => ts.forEach(t => t().qs.forEach(q => { if (!SS.example(q)) fail('task', 'no example', q); })));
 for (const [k, a] of [...Object.entries(SS.exampleData.ELA), ...Object.entries(SS.exampleData.WRITE)]) a.forEach(x => { if (x.steps.length < 3) fail(k, 'short example', x); });
+/* Every way must reach the same answer. */
+let nways = 0; const multiWay = new Set(), used = {};
+for (const [s, lv] of Object.entries(SS.mathGens)) lv.forEach((ts, l) => ts.forEach((t, i) => { const w = `way ${s}/${l}/${i}`;
+  for (let k = 0; k < 600; k++) { const alt = SS.exampleData.ALT[`${s}/${l}/${i}`], x = alt ? alt() : t(), ws = SS.waysOf(x); if (ws.length > 1) multiWay.add(w); if (new Set(ws.map(z => z.title)).size !== ws.length || new Set(ws.map(z => z.steps.join())).size !== ws.length) fail(w, 'two ways look the same: ' + ws.map(z => z.title), x);
+    if (ws[0].steps.length < 3) fail(w, 'first way is too short: ' + ws[0].title, x);
+    ws.forEach(z => { nways++; if (z.key) used[z.key] = (used[z.key] || 0) + 1; const txt = z.steps.join(' ').replace(/<svg.*?<\/svg>/g, ''), name = `${w} (${z.title})`;
+      if (z.key && !SS.WAYS[z.key] || z.steps.length < 2) fail(name, 'bad way', x);
+      if (/undefined|NaN|null|Infinity|\[object|\d\.\d/.test(txt) || (!alt && /\b(true|false)\b/.test(txt))) fail(name, 'bad text: ' + txt, x);
+      const end = z.steps.slice(-2).join(' ').replace(/<svg.*?<\/svg>/g, '').replace(/,(?=\d{3})/g, '');
+      if (x.t === 'num' && !end.match(new RegExp('(^|\\D)' + x.a + '(\\D|$)'))) fail(name, 'answer missing', x);
+      if (x.t === 'mc' && z.key && !['mult/0/3'].includes(`${s}/${l}/${i}`) && /^\d+:\d\d$|^[A-Z][a-z]+day$/.test(x.opts[x.a]) && !end.includes(x.opts[x.a])) fail(name, 'answer missing', x);
+      z.steps.forEach(y => ev(y.replace(/<svg.*?<\/svg>/g, '')).forEach(([e, ok]) => { sums++; if (!ok) fail(name, 'wrong sum: ' + e, x); })); }); } }));
+for (const k of Object.keys(SS.WAYS)) for (let i = 0; i < 100; i++) if (!SS.wayExample(k)) fail('ways page', 'no example for ' + k);
+console.log(`${nways} ways checked, ${multiWay.size} problem types have more than one way`, used);
 console.log(`${exs} examples, ${sums} sums in steps checked, ${clash} with the same answer as the question`);
 const ids = new Set();
 SS.ela.writing.forEach((ws, l) => ws.forEach(w => {

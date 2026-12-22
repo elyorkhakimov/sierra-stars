@@ -179,7 +179,7 @@
         <button class="btn go" data-play="${k}:${l}">${tried ? 'Next up' : 'Start with'}: ${SKILLS[k][0]}<small>${LEVELS[l][0]}</small></button></div></section>
         ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
         <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>About 25 questions, no hints</span></button>
-        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
+        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#ways"><b>💡 Ways to solve</b><span>See 11 ways to do math</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
         ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
     },
     rewards() {
@@ -213,23 +213,34 @@
       app.innerHTML = `<main class="page"><h1>Official examples</h1>${offTag}<p>These are real sample questions from the makers of the state test. Each one opens on their website in a new tab. You earn 10 points the first time you open each one.</p><p>You will also see this ◆ label now and then during Test Level rounds.</p><h2>Math</h2>${list(MATH)}<h2>English</h2>${list(ELA)}<p class="fine">The questions belong to Smarter Balanced and stay on its website, which has its own privacy policy and uses its own visitor tracking. Sierra Stars is not connected with Smarter Balanced.</p></main>`;
       $$('[data-off]').forEach(a => { a.onclick = () => { triedOfficial(a.dataset.off); if (!a.textContent.includes('✓')) a.textContent += ' ✓'; }; });
     },
+    ways() {
+      const p = me(), last = {}, likes = p.likes || {}, fav = Object.keys(SS.WAYS).filter(k => likes[k]).sort((a, b) => likes[b] - likes[a])[0];
+      app.innerHTML = `<main class="page"><h1>Ways to solve</h1><p>Good problem solvers know more than one way. If you get stuck, try a different one. You can also use a second way to check your answer.</p>${fav ? `<p>You pick <b>${SS.WAYS[fav][0]}</b> most often. Which one could you try next?</p>` : ''}
+        ${Object.entries(SS.WAYS).map(([k, w]) => `<details class="kind wayrow" data-way="${k}"><summary>${w[0]}</summary><p>${w[1]}</p><div class="wayex"></div><div class="acts"><button type="button" class="btn alt">Another example</button></div></details>`).join('')}</main>`;
+      $$('.wayrow').forEach(d => {
+        const k = d.dataset.way;
+        const draw = () => { const { x, w } = SS.wayExample(k, last[k]); last[k] = x; $('.wayex', d).innerHTML = `<div class="exq"><b>${x.q}</b>${x.v || ''}</div><ol class="steps">${w.steps.map(s => `<li>${s}</li>`).join('')}</ol><p class="exa"><b>Answer:</b> ${show(x, x.a)}</p>`; };
+        d.ontoggle = () => { if (d.open && !last[k]) draw(); };
+        $('.btn', d).onclick = draw;
+      });
+    },
     round: () => round ? ask() : go('home')
   };
   const openKinds = new Set();
   /* The "show me one like this" drawer: a different problem, solved one step at a time. It never changes points or stars. */
   const helpHTML = label => `<details class="help"><summary>💡 ${label}</summary><div class="helpin"></div></details>`;
   function bindHelp(q, intro) {
-    const d = $('.help'); if (!d) return; let x = null, n = 1; const box = $('.helpin', d);
+    const d = $('.help'); if (!d) return; let x = null, n = 1, ways = [], wi = 0, seen = new Set(), liked = null; const box = $('.helpin', d);
     if (!SS.example(q)) { d.remove(); return; }
     const answer = () => x.answer !== undefined ? x.answer : show(x, x.a);
-    const fresh = () => { x = SS.example(q, x); x.list = typeof x.steps === 'function' ? x.steps() : x.steps; n = 1; draw(); };
+    const fresh = () => { x = SS.example(q, x); ways = SS.waysOf(x); wi = 0; seen = new Set([0]); liked = null; x.list = ways[0].steps; n = 1; draw(); };
     function draw(focus) {
       const all = n >= x.list.length, a = answer(), choices = x.t === 'mc' || x.t === 'multi' ? `<p class="fine">Choices: ${x.opts.join(' &nbsp;•&nbsp; ')}</p>` : '';
-      box.innerHTML = `<p class="fine">${intro}</p><div class="exq">${x.answer !== undefined && x.v && !x.v.startsWith('<svg') ? `<p>${x.v}</p><b>${x.q}</b>` : `<b>${x.q}</b>${x.v || ''}`}${choices}</div><ol class="steps">${x.list.slice(0, n).map(s => `<li>${s}</li>`).join('')}</ol>${all && a ? `<p class="exa"><b>Answer:</b> ${a}</p>` : ''}${all ? '<p>Now try yours. You can do this!</p>' : ''}
-        <div class="acts">${all ? '' : `<button type="button" class="btn" data-h="next">Next step</button><button type="button" class="link" data-h="all">Show all steps</button>`}<button type="button" class="${all ? 'btn alt' : 'link'}" data-h="new">Another example</button>${canSpeak ? '<button type="button" class="link" data-h="say">🔊 Read it to me</button>' : ''}</div>`;
+      box.innerHTML = `<p class="fine">${intro}</p><div class="exq">${x.answer !== undefined && x.v && !x.v.startsWith('<svg') ? `<p>${x.v}</p><b>${x.q}</b>` : `<b>${x.q}</b>${x.v || ''}`}${choices}</div>${ways.length > 1 ? `<div class="way"><b>Way ${wi + 1} of ${ways.length}: ${ways[wi].title}</b>${ways[wi].title === SS.WAYS[ways[wi].key][0] ? `<p class="fine">${SS.WAYS[ways[wi].key][1]}</p>` : ''}</div>` : ''}<ol class="steps">${x.list.slice(0, n).map(s => `<li>${s}</li>`).join('')}</ol>${all && a ? `<p class="exa"><b>Answer:</b> ${a}</p>` : ''}${all && ways.length > 1 && seen.size === ways.length ? `<div class="easy"><b>${liked === null ? 'Which way was easier for you?' : `You chose "${ways[liked].title}." Good to know! Try it on yours.`}</b>${liked === null ? `<p class="fine">There is no wrong answer.</p><div class="acts">${ways.map((w, i) => `<button type="button" class="link" data-like="${i}">${w.title}</button>`).join('')}</div>` : ''}</div>` : ''}${all ? `<p>${ways.length > 1 && seen.size < ways.length ? 'There is more than one way to solve this. Want to see another?' : 'Now try yours. You can do this!'}</p>` : ''}
+        <div class="acts">${all ? '' : `<button type="button" class="btn" data-h="next">Next step</button><button type="button" class="link" data-h="all">Show all steps</button>`}${ways.length > 1 ? `<button type="button" class="${all && seen.size < ways.length ? 'btn' : all ? 'btn alt' : 'link'}" data-h="way">${seen.size < ways.length ? 'Show me another way' : 'See the ways again'}</button>` : ''}<button type="button" class="${all ? 'btn alt' : 'link'}" data-h="new">Another example</button>${canSpeak ? '<button type="button" class="link" data-h="say">🔊 Read it to me</button>' : ''}</div>`;
       if (focus) { const l = $('.steps li:last-child', box); l.tabIndex = -1; l.focus({ preventScroll: true }); $('.acts', box).scrollIntoView({ block: 'nearest' }); }
     }
-    box.onclick = e => { const b = e.target.closest('[data-h]'); if (!b) return; const h = b.dataset.h; if (h === 'say') { speak(plain((x.v && !/^<(svg|table)/.test(x.v) ? x.v + '. ' : '') + x.q + '. ' + x.list.slice(0, n).join(' '))); return; } hush(); if (h === 'new') { fresh(); $('.steps', box).scrollIntoView({ block: 'nearest' }); return; } n = h === 'all' ? x.list.length : n + 1; draw(true); };
+    box.onclick = e => { const k = e.target.closest('[data-like]'); if (k) { liked = +k.dataset.like; const p = me(), key = ways[liked].key; p.likes = p.likes || {}; p.likes[key] = (p.likes[key] || 0) + 1; save(); draw(); return; } const b = e.target.closest('[data-h]'); if (!b) return; const h = b.dataset.h; if (h === 'say') { speak(plain((x.v && !/^<(svg|table)/.test(x.v) ? x.v + '. ' : '') + x.q + '. ' + x.list.slice(0, n).join(' '))); return; } hush(); if (h === 'way') { wi = (wi + 1) % ways.length; seen.add(wi); x.list = ways[wi].steps; n = 1; draw(); $('.way', box).scrollIntoView({ block: 'nearest' }); return; } if (h === 'new') { fresh(); $('.steps', box).scrollIntoView({ block: 'nearest' }); return; } n = h === 'all' ? x.list.length : n + 1; draw(true); };
     d.ontoggle = () => { if (d.open && !x) fresh(); if (!d.open) hush(); };
   }
   function canShareFile() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] })); } catch (e) { return false; } }

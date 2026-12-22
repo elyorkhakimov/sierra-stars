@@ -216,6 +216,22 @@
     round: () => round ? ask() : go('home')
   };
   const openKinds = new Set();
+  /* The "show me one like this" drawer: a different problem, solved one step at a time. It never changes points or stars. */
+  const helpHTML = label => `<details class="help"><summary>💡 ${label}</summary><div class="helpin"></div></details>`;
+  function bindHelp(q, intro) {
+    const d = $('.help'); if (!d) return; let x = null, n = 1; const box = $('.helpin', d);
+    if (!SS.example(q)) { d.remove(); return; }
+    const answer = () => x.answer !== undefined ? x.answer : show(x, x.a);
+    const fresh = () => { x = SS.example(q, x); x.list = typeof x.steps === 'function' ? x.steps() : x.steps; n = 1; draw(); };
+    function draw(focus) {
+      const all = n >= x.list.length, a = answer(), choices = x.t === 'mc' || x.t === 'multi' ? `<p class="fine">Choices: ${x.opts.join(' &nbsp;•&nbsp; ')}</p>` : '';
+      box.innerHTML = `<p class="fine">${intro}</p><div class="exq">${x.answer !== undefined && x.v && !x.v.startsWith('<svg') ? `<p>${x.v}</p><b>${x.q}</b>` : `<b>${x.q}</b>${x.v || ''}`}${choices}</div><ol class="steps">${x.list.slice(0, n).map(s => `<li>${s}</li>`).join('')}</ol>${all && a ? `<p class="exa"><b>Answer:</b> ${a}</p>` : ''}${all ? '<p>Now try yours. You can do this!</p>' : ''}
+        <div class="acts">${all ? '' : `<button type="button" class="btn" data-h="next">Next step</button><button type="button" class="link" data-h="all">Show all steps</button>`}<button type="button" class="${all ? 'btn alt' : 'link'}" data-h="new">Another example</button>${canSpeak ? '<button type="button" class="link" data-h="say">🔊 Read it to me</button>' : ''}</div>`;
+      if (focus) { const l = $('.steps li:last-child', box); l.tabIndex = -1; l.focus({ preventScroll: true }); $('.acts', box).scrollIntoView({ block: 'nearest' }); }
+    }
+    box.onclick = e => { const b = e.target.closest('[data-h]'); if (!b) return; const h = b.dataset.h; if (h === 'say') { speak(plain((x.v && !/^<(svg|table)/.test(x.v) ? x.v + '. ' : '') + x.q + '. ' + x.list.slice(0, n).join(' '))); return; } hush(); if (h === 'new') { fresh(); $('.steps', box).scrollIntoView({ block: 'nearest' }); return; } n = h === 'all' ? x.list.length : n + 1; draw(true); };
+    d.ontoggle = () => { if (d.open && !x) fresh(); if (!d.open) hush(); };
+  }
   function canShareFile() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] })); } catch (e) { return false; } }
   const sendHTML = () => `<section class="send"><h2>Send for assessment</h2><p>Get feedback on this writing with help from a grown-up and an AI chat. This makes a file with the task, the writing, and grading instructions for the AI.</p>
       <div class="acts"><button class="btn" id="send">${canShareFile() ? 'Send the file' : 'Save the file and open an email'}</button><button class="link" id="dl">Only save the file</button><button class="link" id="cp">Copy it as text</button></div><p id="smsg" role="status"></p>
@@ -232,10 +248,11 @@
   }
   function writeOne(id) {
     const p = me(), l = SS.ela.writing.findIndex(a => a.some(w => w.id === id)), w = SS.ela.writing[l].find(x => x.id === id);
-    app.innerHTML = `<main class="page"><p class="tag l${l}">${w.kind}, ${LEVELS[l][0]}</p><h1>${w.name}</h1><p class="big">${w.prompt}</p>${(w.src || []).map(id => SS.ela.passages.info.flat().find(x => x.id === id)).map(s => `<details class="kind"><summary>Read "${s.title}"</summary><div class="reading">${s.text}</div></details>`).join('')}<textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
+    app.innerHTML = `<main class="page"><p class="tag l${l}">${w.kind}, ${LEVELS[l][0]}</p><h1>${w.name}</h1><p class="big">${w.prompt}</p>${(w.src || []).map(id => SS.ela.passages.info.flat().find(x => x.id === id)).map(s => `<details class="kind"><summary>Read "${s.title}"</summary><div class="reading">${s.text}</div></details>`).join('')}${helpHTML('Show me how a writer builds one')}<textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
       <h2>Check your work</h2>${w.checks.map(x => `<label class="check"><input type="checkbox"> ${x}</label>`).join('')}<div class="acts"><button class="btn" id="fin">I am finished</button><a href="#writing" class="link">Save and go back</a></div><p id="msg" role="status"></p>${sendHTML()}</main>`;
     const tx = $('#tx'), n = () => (tx.value.trim().match(/\S+/g) || []).length, up = () => { $('#wc').textContent = `${n()} words. Try for at least ${w.min}. Your writing saves by itself.`; };
     up(); tx.oninput = () => { p.drafts[id] = tx.value; save(); up(); };
+    bindHelp({ write: w.kind }, 'This writer has a <b>different</b> topic. Watch how the piece is built. Then use your own ideas for yours.');
     bindSend(() => { if (n() < 10) { $('#smsg').textContent = 'Write a little more first, so there is something to give feedback on.'; return null; } return { name: SS.assess.name(w, new Date()), text: SS.assess.file(w, l, tx.value) }; });
     $('#fin').onclick = () => { if (n() < w.min) { $('#msg').textContent = `You need ${w.min - n()} more words. Could you add a detail or an example?`; return; } if ($$('.check input').some(b => !b.checked)) { $('#msg').textContent = 'Read your writing again and check every box when it is true.'; return; }
       const first = !p.wrote[id]; p.wrote[id] = 1; const pts = first ? [30, 60, 120][l] : 0; mine(p).points += pts; touchDay(p); const b = newBadges(p); save(); chime([523, 659, 784]); top();
@@ -253,7 +270,7 @@
       ${t.short.map((q, i) => `<h2>Question ${i + 2}</h2><p>${q.q}</p><textarea data-s="${i}" rows="6" aria-label="Answer to question ${i + 2}">${esc(d.short[i])}</textarea>`).join('')}
       <p class="fine">Take as long as you need. Your work saves by itself, so you can stop and come back.</p><div class="acts"><button class="btn" id="p2">Go to Part 2</button><a class="link" href="#writing">Save and go back</a></div><p id="pmsg" role="status"></p></section>`;
     const part2 = `<section class="card"><p class="tag l0">${t.kind}, Part 2</p><h1>${t.name}</h1><h2>Your assignment</h2><p>${t.assign}</p><h2>Remember</h2><p>A well-written ${t.piece}</p><ul>${t.remember.map(x => `<li>${x}</li>`).join('')}</ul><p>Plan first, then write, and then read it again and fix it. Your ${t.piece} should be several paragraphs long. You can still use the sources and your notes.</p>
-      <textarea id="essay" rows="20" spellcheck="true" aria-label="Your ${t.piece}" placeholder="Start writing here">${esc(d.essay)}</textarea><p id="wc" class="fine"></p><div class="acts"><button class="btn" id="fin">I am finished</button><a class="link" href="#writing">Save and go back</a></div><p id="pmsg" role="status"></p></section>`;
+      ${helpHTML('Show me how a writer builds one')}<textarea id="essay" rows="20" spellcheck="true" aria-label="Your ${t.piece}" placeholder="Start writing here">${esc(d.essay)}</textarea><p id="wc" class="fine"></p><div class="acts"><button class="btn" id="fin">I am finished</button><a class="link" href="#writing">Save and go back</a></div><p id="pmsg" role="status"></p></section>`;
     if (d.part === 3) { results(); return; }
     app.innerHTML = `<main class="round split task">${sources}${d.part === 1 ? part1 : part2}</main>`;
     const tabs = $$('[role=tab]'), openTab = i => tabs.forEach((b, j) => { b.setAttribute('aria-selected', i === j); b.tabIndex = i === j ? 0 : -1; $('#pane' + j).hidden = i !== j; });
@@ -265,6 +282,7 @@
       $('#p2').onclick = () => { if (d.match.some(m => !m[0] && !m[1])) { $('#pmsg').textContent = 'In question 1, check at least one source for every idea.'; return; } if (d.short.some(s => words(s) < 5)) { $('#pmsg').textContent = 'Answer questions 2 and 3 in full sentences first.'; return; } if (!confirm('Go to Part 2? You will not be able to change your Part 1 answers.')) return; d.part = 2; touchDay(p); put(); fullTask(id); window.scrollTo(0, 0); };
       return;
     }
+    bindHelp({ write: t.kind }, 'This writer has a <b>different</b> topic. Watch how the piece is built. Then use your own ideas and the sources for yours.');
     const es = $('#essay'), up = () => { $('#wc').textContent = `${words(es.value)} words. Your writing saves by itself.`; };
     up(); es.oninput = () => { d.essay = es.value; put(); up(); $('#pmsg').textContent = ''; };
     $('#fin').onclick = () => {
@@ -297,7 +315,8 @@
     else if (q.t === 'frac') input = `<div class="fin"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Top number" maxlength="4"><hr><input id="d" inputmode="numeric" autocomplete="off" aria-label="Bottom number" maxlength="4"></div>`;
     else input = `<table class="tf"><tr><td></td>${q.cols.map(x => `<th>${x}</th>`).join('')}</tr>${q.rows.map((x, i) => `<tr><th>${x}</th>${q.cols.map((y, j) => `<td><label><input type="radio" name="g${i}" value="${j}" aria-label="${y}"></label></td>`).join('')}</tr>`).join('')}</table>`;
     app.innerHTML = `<main class="round ${s ? 'split' : ''}"><div class="bar"><button class="link" id="quit">Leave</button><div class="prog" role="progressbar" aria-label="Question ${r.i + 1} of ${r.qs.length}" aria-valuemin="0" aria-valuemax="${r.qs.length}" aria-valuenow="${r.i}">${r.qs.map((_, i) => `<i class="${i < r.i ? (test ? 'done' : r.marks[i] === 1 ? 'ok' : r.marks[i] ? 'half' : 'no') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><span>${r.i + 1} of ${r.qs.length}</span></div>
-      ${passage}<form class="q card" novalidate><p class="tag l${q.level}">${SKILLS[q.skill][0]}${test ? '' : ', ' + LEVELS[q.level][0]}</p><h1 class="prompt-text" tabindex="-1">${q.q}</h1>${canSpeak && !(s && !s.listen) ? '<button type="button" class="link say" id="say">🔊 Read it to me</button>' : ''}${q.v || ''}${input}<div id="fb" role="status"></div><div class="acts"><button class="btn" id="ok">${test ? 'Next' : 'Check'}</button></div></form></main>`;
+      ${passage}<form class="q card" novalidate><p class="tag l${q.level}">${SKILLS[q.skill][0]}${test ? '' : ', ' + LEVELS[q.level][0]}</p><h1 class="prompt-text" tabindex="-1">${q.q}</h1>${canSpeak && !(s && !s.listen) ? '<button type="button" class="link say" id="say">🔊 Read it to me</button>' : ''}${q.v || ''}${input}<div id="fb" role="status"></div><div class="acts"><button class="btn" id="ok">${test ? 'Next' : 'Check'}</button></div>${test ? '' : helpHTML('Show me how to solve one like this')}</form></main>`;
+    if (!test) bindHelp(q, 'This is a <b>different</b> problem. Using it does not take away any points.');
     window.scrollTo(0, 0); const f = $('form.q');
     f.onsubmit = e => { e.preventDefault(); r.done ? advance() : submit(q); };
     f.oninput = () => { if (!r.done) $$('.miss', f).forEach(x => x.classList.remove('miss')); };
@@ -324,7 +343,7 @@
     const ok = right(q, a);
     if (r.kind === 'test') { r.marks.push(ok ? 1 : 0); r.replies.push(a); r.i++; r.i < r.qs.length ? ask() : finishTest(); return; }
     r.tries++;
-    if (!ok && r.tries === 1) { chime([330, 294]); $$('input:checked,#n,#d').forEach(x => (x.closest('.opt') || x).classList.add('miss')); fb.innerHTML = `<div class="hint"><b>Not yet. Here is a hint.</b><p>${q.hint}</p></div>`; $('#ok').textContent = 'Try again'; record(q, false); fb.scrollIntoView({ block: 'nearest' }); return; }
+    if (!ok && r.tries === 1) { chime([330, 294]); $$('input:checked,#n,#d').forEach(x => (x.closest('.opt') || x).classList.add('miss')); fb.innerHTML = `<div class="hint"><b>Not yet. Here is a hint.</b><p>${q.hint}</p>${$('.help') && !$('.help').open ? '<button type="button" class="link" id="seeone">💡 Show me how to solve one like this</button>' : ''}</div>`; if ($('#seeone')) $('#seeone').onclick = () => { $('.help').open = true; $('#seeone').remove(); setTimeout(() => $('.help').scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }; $('#ok').textContent = 'Try again'; record(q, false); fb.scrollIntoView({ block: 'nearest' }); return; }
     if (r.tries === 1) record(q, true);
     const mark = ok ? (r.tries === 1 ? 1 : .5) : 0, pts = Math.round(LEVELS[q.level][1] * mark); r.marks.push(mark); r.pts += pts; mine(p).points += pts; r.done = true;
     if (r.kind === 'fix') { if (ok) { const i = p.missed.findIndex(x => x.q === q.q && (x.v || '') === (q.v || '')); if (i >= 0) p.missed.splice(i, 1); mine(p).fixed++; } } else if (mark < 1) keepMissed(q);

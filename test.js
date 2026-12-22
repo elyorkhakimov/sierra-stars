@@ -1,5 +1,5 @@
 /* Run with: node test.js   Checks every question template many times. */
-require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
+require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/examples.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
 const SS = globalThis.SS; let n = 0; const bad = new Map();
 const fail = (w, m, q) => { const k = w + ': ' + m; if (!bad.has(k)) bad.set(k, q && q.q); };
 const val = s => { const m = String(s).match(/^<span class="fr"><b>(\d+)<\/b><i>\/<\/i><b>(\d+)<\/b><\/span>$/); return m ? m[1] / m[2] : null; };
@@ -22,6 +22,23 @@ for (const [s, lv] of Object.entries(SS.mathGens)) lv.forEach((ts, l) => ts.forE
 SS.mathTasks.forEach((ts, l) => ts.forEach((t, i) => { for (let k = 0; k < 1500; k++) t().qs.forEach((q, j) => check(q, `task/${l}/${i}/${j}`)); }));
 for (const [s, lv] of Object.entries(SS.ela.passages)) lv.forEach((ps, l) => ps.forEach(p => SS.ela.passageQs(p).forEach(q => check(q, `${s}/${l}/${p.id}`))));
 for (const s of Object.keys(SS.ela.bank)) [0, 1, 2].forEach(l => SS.ela.bankQs(s, l).forEach(q => check(q, q.id)));
+/* Worked examples: do the sums in every step, and never repeat the child's own question. */
+const ev = s => { s = s.replace(/<span class="fr">.*?<\/span>/g, 'F').replace(/<[^>]+>/g, '').replace(/\$/g, '').replace(/(\d),(?=\d{3}\b)/g, '$1'); const out = []; for (const m of s.matchAll(/(?<![\w½¼¾♦◆★] ?|[+−×÷=(] )(\d+(?: [+−×÷] \d+)+) = (\d+)(?! [+−×÷])/g)) out.push([m[0], eval(m[1].replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')) === +m[2]]); return out; };
+let sums = 0, exs = 0, clash = 0;
+for (const [s, lv] of Object.entries(SS.mathGens)) lv.forEach((ts, l) => ts.forEach((t, i) => { const w = `example ${s}/${l}/${i}`; let last = null;
+  for (let k = 0; k < 1000; k++) { const q = t(), x = SS.example(q, last), st = typeof x.steps === 'function' ? x.steps() : x.steps; exs++;
+    if (!st || st.length < 2) { fail(w, 'no steps', x); break; }
+    if (/undefined|NaN|null|Infinity|\[object|\d\.\d/.test(st.join(' '))) fail(w, 'bad step text: ' + st.join(' | '), x);
+    const seen = z => JSON.stringify([z.q, z.v || '', (z.opts || z.rows || []).slice().sort()]);
+    if (seen(x) === seen(q)) fail(w, 'same question', x);
+    if (x.t === 'mc' && q.t === 'mc' && x.q === q.q && x.opts[x.a] === q.opts[q.a]) fail(w, 'same answer to the same words', x);
+    if (last && seen(x) === seen(last)) fail(w, 'same example twice', x);
+    if (x.t === 'num' && !st.slice(-2).join(' ').replace(/,(?=\d{3})/g, '').match(new RegExp('(^|\\D)' + x.a + '(\\D|$)'))) fail(w, 'answer missing at the end', x);
+    if (x.t === 'num' && x.a === q.a) clash++;
+    st.forEach(z => ev(z).forEach(([e, ok]) => { sums++; if (!ok) fail(w, 'wrong sum: ' + e, x); })); last = x; } }));
+SS.mathTasks.forEach(ts => ts.forEach(t => t().qs.forEach(q => { if (!SS.example(q)) fail('task', 'no example', q); })));
+for (const [k, a] of [...Object.entries(SS.exampleData.ELA), ...Object.entries(SS.exampleData.WRITE)]) a.forEach(x => { if (x.steps.length < 3) fail(k, 'short example', x); });
+console.log(`${exs} examples, ${sums} sums in steps checked, ${clash} with the same answer as the question`);
 const ids = new Set();
 SS.ela.writing.forEach((ws, l) => ws.forEach(w => {
   const f = SS.assess.file(w, l, 'My writing. '.repeat(20));

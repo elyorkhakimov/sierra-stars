@@ -204,7 +204,9 @@
     },
     writing() {
       const p = me();
-      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p><h2>Full writing tasks <small>like the real test, up to 130 points each</small></h2><p>Read two sources, answer three questions, and then write a full piece. On the real test you get one of these. It could be any kind.</p>${SS.ptasks.map(t => `<button class="prompt" data-pt="${t.id}"><b>${t.kind}: ${t.name}${p.wrote[t.id] ? ' ✓' : p.drafts[t.id] ? ' (started)' : ''}</b>${t.blurb}</button>`).join('')}<h2>Short writing practice</h2><p>One prompt and no sources. Good for a warm-up.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2>${ws.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.kind}${p.wrote[w.id] ? ' ✓' : ''}</b>${w.prompt}</button>`).join('')}`).join('')}</main>`;
+      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p><h2>Full writing tasks <small>like the real test, up to 130 points each</small></h2><p>Read two sources, answer three questions, and then write a full piece. On the real test you get one of these. It could be any kind.</p>${SS.ptasks.map(t => `<button class="prompt" data-pt="${t.id}"><b>${t.kind}: ${t.name}${p.wrote[t.id] ? ' ✓' : p.drafts[t.id] ? ' (started)' : ''}</b>${t.blurb}</button>`).join('')}<h2>Short writing practice</h2><p>One prompt at a time. Open a kind to see its topics, or let the app pick one for you.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2><button class="btn pick" data-pick="${l}">Pick one for me</button>${[...new Set(ws.map(w => w.kind))].map(k => { const g = ws.filter(w => w.kind === k); return `<details class="kind" data-kind="${l}${k}" ${openKinds.has(l + k) ? 'open' : ''}><summary>${k} <small>${g.filter(w => p.wrote[w.id]).length} of ${g.length} finished</small></summary>${g.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.name}${p.wrote[w.id] ? ' ✓' : p.drafts[w.id] ? ' (started)' : ''}</b>${w.prompt}</button>`).join('')}</details>`; }).join('')}`).join('')}</main>`;
+      $$('.kind').forEach(d => { d.ontoggle = () => openKinds[d.open ? 'add' : 'delete'](d.dataset.kind); });
+      $$('[data-pick]').forEach(b => { b.onclick = () => { const ws = SS.ela.writing[b.dataset.pick], left = ws.filter(w => !p.wrote[w.id]), from = left.length ? left : ws; go('write-' + from[Math.floor(Math.random() * from.length)].id); }; });
     },
     official() {
       const p = me(), list = keys => keys.map(k => `<div class="offrow"><b>${SKILLS[k][0]}</b><span>${SS.official.ids[k].map((id, i) => `<a href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer" data-off="${id}" aria-label="${SKILLS[k][0]}, official example ${i + 1}${p.off[id] ? ', tried' : ''}">◆ ${i + 1}${p.off[id] ? ' ✓' : ''}</a>`).join('')}</span></div>`).join('');
@@ -213,6 +215,7 @@
     },
     round: () => round ? ask() : go('home')
   };
+  const openKinds = new Set();
   function canShareFile() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] })); } catch (e) { return false; } }
   const sendHTML = () => `<section class="send"><h2>Send for assessment</h2><p>Get feedback on this writing with help from a grown-up and an AI chat. This makes a file with the task, the writing, and grading instructions for the AI.</p>
       <div class="acts"><button class="btn" id="send">${canShareFile() ? 'Send the file' : 'Save the file and open an email'}</button><button class="link" id="dl">Only save the file</button><button class="link" id="cp">Copy it as text</button></div><p id="smsg" role="status"></p>
@@ -229,7 +232,7 @@
   }
   function writeOne(id) {
     const p = me(), l = SS.ela.writing.findIndex(a => a.some(w => w.id === id)), w = SS.ela.writing[l].find(x => x.id === id);
-    app.innerHTML = `<main class="page"><h1>${w.kind} writing</h1><p class="big">${w.prompt}</p><textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
+    app.innerHTML = `<main class="page"><p class="tag l${l}">${w.kind}, ${LEVELS[l][0]}</p><h1>${w.name}</h1><p class="big">${w.prompt}</p>${(w.src || []).map(id => SS.ela.passages.info.flat().find(x => x.id === id)).map(s => `<details class="kind"><summary>Read "${s.title}"</summary><div class="reading">${s.text}</div></details>`).join('')}<textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
       <h2>Check your work</h2>${w.checks.map(x => `<label class="check"><input type="checkbox"> ${x}</label>`).join('')}<div class="acts"><button class="btn" id="fin">I am finished</button><a href="#writing" class="link">Save and go back</a></div><p id="msg" role="status"></p>${sendHTML()}</main>`;
     const tx = $('#tx'), n = () => (tx.value.trim().match(/\S+/g) || []).length, up = () => { $('#wc').textContent = `${n()} words. Try for at least ${w.min}. Your writing saves by itself.`; };
     up(); tx.oninput = () => { p.drafts[id] = tx.value; save(); up(); };

@@ -6,11 +6,10 @@
   const plain = h => h.replace(/<\/p>|<br>/g, '\n').replace(/<[^>]+>/g, '').replace(/\n\s*\n+/g, '\n').trim();
   const STORY = ['Development: Do events, details, feelings, or dialogue bring the story to life?', 'Organization: Is there a clear beginning, a problem or event, and an ending? Is the order easy to follow?'];
   const REASONS = ['Support: Are there clear reasons or facts, with details that explain them?', 'Organization: Is the main idea or opinion clear? Do the ideas go in a sensible order, with linking words and an ending?'];
-  const SOURCES = { w2a: ['in1a', 'in2a'] };
 
   function file(w, level, text, task) { /* task: Part 1 answers from a full writing task */
     const story = w.kind === 'Story', T = story ? STORY : REASONS;
-    const src = task ? w.sources : (SOURCES[w.id] || []).map(id => SS.ela.passages.info.flat().find(p => p.id === id));
+    const src = task ? w.sources : (w.src || []).map(id => SS.ela.passages.info.flat().find(p => p.id === id));
     const words = (text.trim().match(/\S+/g) || []).length, mark = 'STUDENT-WRITING';
     return `WRITING FOR ASSESSMENT
 Made by Sierra Stars, a practice app for third graders.
@@ -102,6 +101,6 @@ ${text.trim()}
 END ${mark}
 `;
   }
-  const name = (w, d) => `writing-${w.kind.toLowerCase()}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
+  const name = (w, d) => `writing-${w.kind.toLowerCase()}-${w.name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
   SS.assess = { file, name };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,5 @@
 /* Run with: node test.js   Checks every question template many times. */
-require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js');
+require('./js/core.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
 const SS = globalThis.SS; let n = 0; const bad = new Map();
 const fail = (w, m, q) => { const k = w + ': ' + m; if (!bad.has(k)) bad.set(k, q && q.q); };
 const val = s => { const m = String(s).match(/^<span class="fr"><b>(\d+)<\/b><i>\/<\/i><b>(\d+)<\/b><\/span>$/); return m ? m[1] / m[2] : null; };
@@ -22,4 +22,11 @@ for (const [s, lv] of Object.entries(SS.mathGens)) lv.forEach((ts, l) => ts.forE
 SS.mathTasks.forEach((ts, l) => ts.forEach((t, i) => { for (let k = 0; k < 1500; k++) t().qs.forEach((q, j) => check(q, `task/${l}/${i}/${j}`)); }));
 for (const [s, lv] of Object.entries(SS.ela.passages)) lv.forEach((ps, l) => ps.forEach(p => SS.ela.passageQs(p).forEach(q => check(q, `${s}/${l}/${p.id}`))));
 for (const s of Object.keys(SS.ela.bank)) [0, 1, 2].forEach(l => SS.ela.bankQs(s, l).forEach(q => check(q, q.id)));
+const ids = new Set();
+SS.ela.writing.forEach((ws, l) => ws.forEach(w => {
+  const f = SS.assess.file(w, l, 'My writing. '.repeat(20));
+  if (ids.has(w.id)) fail(w.id, 'same id twice'); ids.add(w.id);
+  if (!w.name || !w.prompt || w.checks.length < 5 || /undefined|\[object/.test(f) || !f.includes(w.prompt)) fail(w.id, 'writing prompt');
+}));
+SS.ptasks.forEach(w => { if (/undefined|\[object/.test(SS.assess.file(w, 0, 'My writing.', { short: ['a', 'b'], matchRight: 3 }))) fail(w.id, 'full task file'); });
 console.log(`${n} questions checked, ${bad.size} problems`); bad.forEach((q, k) => console.log(' ✗', k, '\n    ', q)); process.exit(bad.size ? 1 : 0);

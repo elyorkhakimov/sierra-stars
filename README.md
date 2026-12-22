@@ -21,6 +21,7 @@ Not sure how a skill works? Press **See a tip** under its name.
 - **See progress:** tap the animal at the top right for scores by skill.
 - **Practice tests:** about 25 questions, no hints, with answers explained at the end. The result is practice, not a predicted score.
 - **Official examples:** cards marked ◆ open real sample questions on the Smarter Balanced website, so your child can see the real test's wording and screens. Those questions are copyrighted, so they are linked, not copied. All other questions here are original.
+- **Full writing tasks:** the Writing desk has an opinion, an informational, and a story task in the format of the state test: two sources, notes, three questions, and then a piece several paragraphs long. Work saves as you go, so it can take more than one day.
 - **Writing desk:** the app cannot grade writing by itself. **Send for assessment** makes a file with the writing and grading instructions that you can share or email, then give to an AI chat. It was tested with Claude Sonnet 5.6 and Claude Haiku 5.5, and not yet with ChatGPT.
 - **More than one child:** tap the animal, then **Add a player**.
 - **Another device:** tap the animal, then **Copy link**, and open that link on the other device. Stars and points are combined. Repeat this whenever you want to update the other device.
@@ -42,4 +43,4 @@ The app has no accounts, ads or trackers. The ◆ official example links open th
 
 ## Changing the questions
 
-There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js` and `js/ela-more.js`. Links to official examples are in `js/official.js`. Run `node test.js` after a change.
+There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js` and `js/ela-more.js`. Full writing tasks are in `js/ptasks.js`. Links to official examples are in `js/official.js`. Run `node test.js` after a change.

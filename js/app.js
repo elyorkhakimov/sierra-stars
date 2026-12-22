@@ -27,6 +27,7 @@
   };
   const MATH = Object.keys(SKILLS).filter(k => SKILLS[k][1] === 'math'), ELA = Object.keys(SKILLS).filter(k => SKILLS[k][1] === 'ela');
   const LEVELS = [['Test Level', 10], ['Harder', 20], ['Much Harder', 40]];
+  const ALLWRITE = [...SS.ptasks, ...SS.ela.writing.flat()];
   const MAXSTARS = Object.keys(SKILLS).length * 9;
   const AVATARS = [['🐻', 0, 'Bear'], ['🦊', 0, 'Fox'], ['🐸', 0, 'Frog'], ['🦉', 6, 'Owl'], ['🦌', 12, 'Deer'], ['🐢', 20, 'Turtle'], ['🦋', 30, 'Butterfly'], ['🦦', 42, 'Otter'], ['🐺', 56, 'Wolf'], ['🦅', 72, 'Eagle'], ['🐋', 90, 'Whale'], ['🦁', 110, 'Mountain Lion'], ['🐉', 130, 'Dragon'], ['🦄', MAXSTARS, 'Unicorn']];
   const RANKS = [[0, 'Trail Starter'], [150, 'Pathfinder'], [500, 'Hiker'], [1200, 'Climber'], [2500, 'Ridge Runner'], [5000, 'Peak Seeker'], [9000, 'Summit Star'], [15000, 'Sierra Legend']];
@@ -90,7 +91,7 @@
     Object.entries(o.stars || {}).forEach(([k, v]) => { if (okKey(k)) p.stars[k] = int(v, 3); });
     BADGES.forEach(b => { if (o.badges && o.badges[b[0]]) p.badges[b[0]] = 1; });
     if (Array.isArray(o.days)) p.days = [...new Set(o.days.map(x => int(x, 1e5)))].slice(-800);
-    SS.ela.writing.flat().forEach(w => { if (o.wrote && o.wrote[w.id]) p.wrote[w.id] = 1; });
+    ALLWRITE.forEach(w => { if (o.wrote && o.wrote[w.id]) p.wrote[w.id] = 1; });
     Object.values(SS.official.ids).flat().forEach(i => { if (o.off && o.off[i]) p.off[i] = 1; });
     return p;
   }
@@ -178,7 +179,7 @@
         <button class="btn go" data-play="${k}:${l}">${tried ? 'Next up' : 'Start with'}: ${SKILLS[k][0]}<small>${LEVELS[l][0]}</small></button></div></section>
         ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
         <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>About 25 questions, no hints</span></button>
-        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${SS.ela.writing.flat().length} finished</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
+        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
         ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
     },
     rewards() {
@@ -203,7 +204,7 @@
     },
     writing() {
       const p = me();
-      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2>${ws.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.kind}${p.wrote[w.id] ? ' ✓' : ''}</b>${w.prompt}</button>`).join('')}`).join('')}</main>`;
+      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p><h2>Full writing tasks <small>like the real test, up to 130 points each</small></h2><p>Read two sources, answer three questions, and then write a full piece. On the real test you get one of these. It could be any kind.</p>${SS.ptasks.map(t => `<button class="prompt" data-pt="${t.id}"><b>${t.kind}: ${t.name}${p.wrote[t.id] ? ' ✓' : p.drafts[t.id] ? ' (started)' : ''}</b>${t.blurb}</button>`).join('')}<h2>Short writing practice</h2><p>One prompt and no sources. Good for a warm-up.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2>${ws.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.kind}${p.wrote[w.id] ? ' ✓' : ''}</b>${w.prompt}</button>`).join('')}`).join('')}</main>`;
     },
     official() {
       const p = me(), list = keys => keys.map(k => `<div class="offrow"><b>${SKILLS[k][0]}</b><span>${SS.official.ids[k].map((id, i) => `<a href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer" data-off="${id}" aria-label="${SKILLS[k][0]}, official example ${i + 1}${p.off[id] ? ', tried' : ''}">◆ ${i + 1}${p.off[id] ? ' ✓' : ''}</a>`).join('')}</span></div>`).join('');
@@ -213,17 +214,11 @@
     round: () => round ? ask() : go('home')
   };
   function canShareFile() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] })); } catch (e) { return false; } }
-  function writeOne(id) {
-    const p = me(), l = SS.ela.writing.findIndex(a => a.some(w => w.id === id)), w = SS.ela.writing[l].find(x => x.id === id);
-    app.innerHTML = `<main class="page"><h1>${w.kind} writing</h1><p class="big">${w.prompt}</p><textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
-      <h2>Check your work</h2>${w.checks.map(x => `<label class="check"><input type="checkbox"> ${x}</label>`).join('')}<div class="acts"><button class="btn" id="fin">I am finished</button><a href="#writing" class="link">Save and go back</a></div><p id="msg" role="status"></p>
-      <section class="send"><h2>Send for assessment</h2><p>Get feedback on this writing with help from a grown-up and an AI chat. This makes a file with the task, the writing, and grading instructions for the AI.</p>
+  const sendHTML = () => `<section class="send"><h2>Send for assessment</h2><p>Get feedback on this writing with help from a grown-up and an AI chat. This makes a file with the task, the writing, and grading instructions for the AI.</p>
       <div class="acts"><button class="btn" id="send">${canShareFile() ? 'Send the file' : 'Save the file and open an email'}</button><button class="link" id="dl">Only save the file</button><button class="link" id="cp">Copy it as text</button></div><p id="smsg" role="status"></p>
       <details><summary>Instructions for grown-ups</summary><ol><li>${canShareFile() ? 'Press <b>Send the file</b> and choose Mail, Messages, or another app. The file is attached for you.' : 'Press the button. The file is saved to your Downloads folder and a new email opens. <b>Attach the file yourself</b>, because a web page is not allowed to do that part.'}</li><li>Send it to the person who uses an AI chat. That can be you.</li><li>That person opens a new chat, attaches the file, and types: <b>Please follow the instructions in this file.</b></li><li>Read the answer first. Part 1 is for you, with scores out of 10. Part 2 is written for your child.</li></ol>
-      <p><b>Which AI?</b> Tested with Claude Sonnet 5.6 and Claude Haiku 5.5. ChatGPT and others have not been tested yet, but the steps are the same.</p><p><b>Privacy:</b> the file does not include the player's nickname. Check the writing for real names or addresses before you send it. The email service and the AI company will receive what you send. The app itself sends nothing.</p><p>AI feedback can be wrong. It is a rough guide, not an official score.</p></details></section></main>`;
-    const tx = $('#tx'), n = () => (tx.value.trim().match(/\S+/g) || []).length, up = () => { $('#wc').textContent = `${n()} words. Try for at least ${w.min}. Your writing saves by itself.`; };
-    up(); tx.oninput = () => { p.drafts[id] = tx.value; save(); up(); };
-    const make = () => { if (n() < 10) { $('#smsg').textContent = 'Write a little more first, so there is something to give feedback on.'; return null; } return { name: SS.assess.name(w, new Date()), text: SS.assess.file(w, l, tx.value) }; };
+      <p><b>Which AI?</b> Tested with Claude Sonnet 5.6 and Claude Haiku 5.5. ChatGPT and others have not been tested yet, but the steps are the same.</p><p><b>Privacy:</b> the file does not include the player's nickname. Check the writing for real names or addresses before you send it. The email service and the AI company will receive what you send. The app itself sends nothing.</p><p>AI feedback can be wrong. It is a rough guide, not an official score.</p></details></section>`;
+  function bindSend(make) {
     const keep = f => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([f.text], { type: 'text/plain;charset=utf-8' })); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
     const mail = f => { location.href = 'mailto:?subject=' + encodeURIComponent('Writing to assess') + '&body=' + encodeURIComponent(`Please attach the file "${f.name}" from the Downloads folder.\n\nTo assess it: open an AI chat, attach the file, and type "Please follow the instructions in this file."`); };
     $('#send').onclick = async () => { const f = make(); if (!f) return;
@@ -231,9 +226,59 @@
       keep(f); mail(f); $('#smsg').textContent = `Saved as ${f.name}. Attach it to the email before you send it.`; };
     $('#dl').onclick = () => { const f = make(); if (f) { keep(f); $('#smsg').textContent = `Saved as ${f.name} in your downloads.`; } };
     $('#cp').onclick = async () => { const f = make(); if (!f) return; try { await navigator.clipboard.writeText(f.text); $('#smsg').textContent = 'Copied. Paste it into an AI chat or an email.'; } catch (e) { $('#smsg').textContent = 'Copying is blocked here. Save the file instead.'; } };
+  }
+  function writeOne(id) {
+    const p = me(), l = SS.ela.writing.findIndex(a => a.some(w => w.id === id)), w = SS.ela.writing[l].find(x => x.id === id);
+    app.innerHTML = `<main class="page"><h1>${w.kind} writing</h1><p class="big">${w.prompt}</p><textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
+      <h2>Check your work</h2>${w.checks.map(x => `<label class="check"><input type="checkbox"> ${x}</label>`).join('')}<div class="acts"><button class="btn" id="fin">I am finished</button><a href="#writing" class="link">Save and go back</a></div><p id="msg" role="status"></p>${sendHTML()}</main>`;
+    const tx = $('#tx'), n = () => (tx.value.trim().match(/\S+/g) || []).length, up = () => { $('#wc').textContent = `${n()} words. Try for at least ${w.min}. Your writing saves by itself.`; };
+    up(); tx.oninput = () => { p.drafts[id] = tx.value; save(); up(); };
+    bindSend(() => { if (n() < 10) { $('#smsg').textContent = 'Write a little more first, so there is something to give feedback on.'; return null; } return { name: SS.assess.name(w, new Date()), text: SS.assess.file(w, l, tx.value) }; });
     $('#fin').onclick = () => { if (n() < w.min) { $('#msg').textContent = `You need ${w.min - n()} more words. Could you add a detail or an example?`; return; } if ($$('.check input').some(b => !b.checked)) { $('#msg').textContent = 'Read your writing again and check every box when it is true.'; return; }
       const first = !p.wrote[id]; p.wrote[id] = 1; const pts = first ? [30, 60, 120][l] : 0; mine(p).points += pts; touchDay(p); const b = newBadges(p); save(); chime([523, 659, 784]); top();
       $('#msg').innerHTML = `<b>${first ? `You earned ${pts} points!` : 'Saved!'}</b> ${b.map(x => `New badge: ${x[1]} ${x[2]}.`).join(' ')} Now read it aloud to someone.`; };
+  }
+
+  /* ---------- Full writing task: sources, notes, Part 1 questions, Part 2 writing, then results ---------- */
+  function fullTask(id) {
+    const p = me(), t = SS.ptasks.find(x => x.id === id), blank = () => ({ part: 1, notes: '', match: t.match.map(() => [false, false]), short: ['', ''], essay: '' }), d = p.drafts[id] || blank();
+    const words = s => (s.trim().match(/\S+/g) || []).length, put = () => { p.drafts[id] = d; save(); };
+    const matchRight = () => t.match.filter((m, i) => m[1] === d.match[i][0] && m[2] === d.match[i][1]).length;
+    const sources = `<aside class="passage sources"><div class="tabs" role="tablist">${['Source #1', 'Source #2', 'Notes'].map((x, i) => `<button role="tab" id="tab${i}" aria-controls="pane${i}" aria-selected="${!i}" tabindex="${i ? -1 : 0}">${x}</button>`).join('')}</div>${t.sources.map((s, i) => `<div role="tabpanel" id="pane${i}" aria-labelledby="tab${i}" ${i ? 'hidden' : ''}><p class="fine">${s.intro}</p><h2>${s.title}</h2>${s.text}</div>`).join('')}<div role="tabpanel" id="pane2" aria-labelledby="tab2" hidden><p class="fine">Write down facts you may want to use, and which source they came from.</p><textarea id="notes" rows="14" aria-label="Your notes">${esc(d.notes)}</textarea></div></aside>`;
+    const part1 = `<section class="card"><p class="tag l0">${t.kind}, Part 1</p><h1>${t.name}</h1><h2>Your task</h2><p>${t.scene}</p><p>Read both sources with care. You can go back to them at any time, and you can take notes. Then answer the three questions. In Part 2, you will write ${/^[aeiou]/.test(t.piece) ? 'an' : 'a'} ${t.piece}.</p>
+      <h2>Question 1</h2><p>Check the boxes to match each idea with the source or sources that support it. Some ideas may have more than one source.</p><table class="tf"><tr><td></td><th>Source #1</th><th>Source #2</th></tr>${t.match.map((m, i) => `<tr><th>${m[0]}</th>${[0, 1].map(j => `<td><label><input type="checkbox" data-m="${i}${j}" aria-label="Source #${j + 1}" ${d.match[i][j] ? 'checked' : ''}></label></td>`).join('')}</tr>`).join('')}</table>
+      ${t.short.map((q, i) => `<h2>Question ${i + 2}</h2><p>${q.q}</p><textarea data-s="${i}" rows="6" aria-label="Answer to question ${i + 2}">${esc(d.short[i])}</textarea>`).join('')}
+      <p class="fine">Take as long as you need. Your work saves by itself, so you can stop and come back.</p><div class="acts"><button class="btn" id="p2">Go to Part 2</button><a class="link" href="#writing">Save and go back</a></div><p id="pmsg" role="status"></p></section>`;
+    const part2 = `<section class="card"><p class="tag l0">${t.kind}, Part 2</p><h1>${t.name}</h1><h2>Your assignment</h2><p>${t.assign}</p><h2>Remember</h2><p>A well-written ${t.piece}</p><ul>${t.remember.map(x => `<li>${x}</li>`).join('')}</ul><p>Plan first, then write, and then read it again and fix it. Your ${t.piece} should be several paragraphs long. You can still use the sources and your notes.</p>
+      <textarea id="essay" rows="20" spellcheck="true" aria-label="Your ${t.piece}" placeholder="Start writing here">${esc(d.essay)}</textarea><p id="wc" class="fine"></p><div class="acts"><button class="btn" id="fin">I am finished</button><a class="link" href="#writing">Save and go back</a></div><p id="pmsg" role="status"></p></section>`;
+    if (d.part === 3) { results(); return; }
+    app.innerHTML = `<main class="round split task">${sources}${d.part === 1 ? part1 : part2}</main>`;
+    const tabs = $$('[role=tab]'), openTab = i => tabs.forEach((b, j) => { b.setAttribute('aria-selected', i === j); b.tabIndex = i === j ? 0 : -1; $('#pane' + j).hidden = i !== j; });
+    tabs.forEach((b, i) => { b.onclick = () => { openTab(i); $('.sources').scrollTop = 0; }; b.onkeydown = e => { const k = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? 2 : 0; if (k) { openTab((i + k) % 3); tabs[(i + k) % 3].focus(); } }; });
+    $('#notes').oninput = e => { d.notes = e.target.value; put(); };
+    if (d.part === 1) {
+      $$('[data-m]').forEach(x => { x.onchange = () => { d.match[x.dataset.m[0]][x.dataset.m[1]] = x.checked; put(); }; });
+      $$('[data-s]').forEach(x => { x.oninput = () => { d.short[x.dataset.s] = x.value; put(); $('#pmsg').textContent = ''; }; });
+      $('#p2').onclick = () => { if (d.match.some(m => !m[0] && !m[1])) { $('#pmsg').textContent = 'In question 1, check at least one source for every idea.'; return; } if (d.short.some(s => words(s) < 5)) { $('#pmsg').textContent = 'Answer questions 2 and 3 in full sentences first.'; return; } if (!confirm('Go to Part 2? You will not be able to change your Part 1 answers.')) return; d.part = 2; touchDay(p); put(); fullTask(id); window.scrollTo(0, 0); };
+      return;
+    }
+    const es = $('#essay'), up = () => { $('#wc').textContent = `${words(es.value)} words. Your writing saves by itself.`; };
+    up(); es.oninput = () => { d.essay = es.value; put(); up(); $('#pmsg').textContent = ''; };
+    $('#fin').onclick = () => {
+      if (words(d.essay) < t.min) { $('#pmsg').textContent = `This task needs several paragraphs. Write at least ${t.min - words(d.essay)} more words. Could you add a detail from a source?`; return; }
+      if (!confirm('Are you finished? Read it one more time before you say yes.')) return;
+      d.part = 3; const first = !p.wrote[id], pts = first ? matchRight() * 10 + 100 : 0; p.wrote[id] = 1; mine(p).points += pts; touchDay(p); const b = newBadges(p); put(); top(); chime([523, 659, 784]); results(pts, b); window.scrollTo(0, 0);
+    };
+    function results(pts, b) {
+      app.innerHTML = `<main class="page"><p class="tag l0">${t.kind}: ${t.name}</p><h1>You finished the whole task!</h1>${pts ? `<p class="pts">+${pts} points</p>` : ''}<ul class="won">${(b || []).map(x => `<li><span aria-hidden="true">${x[1]}</span> New badge: <b>${x[2]}</b></li>`).join('')}</ul>
+        <h2>Question 1: ${matchRight()} of ${t.match.length} right</h2><div class="scroll"><table class="report"><tr><th>Idea</th><th>You chose</th><th>Answer</th></tr>${t.match.map((m, i) => { const say = a => ['Source #1', 'Source #2'].filter((_, j) => a[j]).join(' and '); return `<tr><th>${m[0]}</th><td class="${m[1] === d.match[i][0] && m[2] === d.match[i][1] ? 'hi' : 'lo'}">${say(d.match[i])}</td><td>${say(m.slice(1))}</td></tr>`; }).join('')}</table></div><p>${t.matchWhy}</p>
+        ${t.short.map((q, i) => `<h2>Question ${i + 2}</h2><p>${q.q}</p><div class="ex mine">${esc(d.short[i])}</div><p><b>A good answer could include:</b></p><ul>${q.key.map(k => `<li>${k}</li>`).join('')}</ul>`).join('')}
+        <h2>Your ${t.piece}</h2><div class="ex mine">${esc(d.essay)}</div>${sendHTML()}
+        <div class="acts"><a class="btn" href="#writing">Back to the Writing desk</a><button class="link" id="again">Edit my ${t.piece}</button><button class="link danger" id="fresh">Start this task over</button></div></main>`;
+      bindSend(() => ({ name: SS.assess.name(t, new Date()), text: SS.assess.file(t, 0, d.essay, { short: d.short, matchRight: matchRight() }) }));
+      $('#again').onclick = () => { d.part = 2; put(); fullTask(id); window.scrollTo(0, 0); };
+      $('#fresh').onclick = () => { if (confirm('Erase your answers and writing for this task and start over?')) { delete p.drafts[id]; save(); fullTask(id); window.scrollTo(0, 0); } };
+    }
   }
 
   /* ---------- Asking a question ---------- */
@@ -325,6 +370,7 @@
     if (h.startsWith('add=')) { const t = h; history.replaceState(null, '', '#players'); if (bring('#' + t)) return; }
     let v = location.hash.slice(1) || 'home'; if (v !== 'round') round = null;
     if (v.startsWith('write-') && me() && SS.ela.writing.flat().some(w => 'write-' + w.id === v)) { top(); writeOne(v.slice(6)); window.scrollTo(0, 0); return; }
+    if (v.startsWith('pt-') && me() && SS.ptasks.some(t => 'pt-' + t.id === v)) { top(); fullTask(v.slice(3)); window.scrollTo(0, 0); return; }
     if (!Object.hasOwn(screens, v)) v = 'home'; if (!me() && v !== 'players') v = 'welcome';
     top(); screens[v](); if (v !== 'round') window.scrollTo(0, 0);
   }
@@ -335,7 +381,7 @@
     else if (d.learn) learn(d.learn); else if ('close' in d) $('#tip').close();
     else if (d.test) startTest(d.test); else if ('fix' in d) startFix();
     else if (d.av) { me().av = d.av; save(); route(); } else if (d.switch) { db.active = d.switch; save(); go('home'); }
-    else if (d.write) go('write-' + d.write);
+    else if (d.write) go('write-' + d.write); else if (d.pt) go('pt-' + d.pt);
   });
   window.addEventListener('hashchange', route);
   route();

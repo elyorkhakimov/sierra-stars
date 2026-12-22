@@ -1,0 +1,310 @@
+/* Sierra Stars: screens, scoring, profiles and saving. */
+(function () {
+  'use strict';
+  const SS = window.SS, { shuffle, pick, c } = SS;
+  const $ = (s, el) => (el || document).querySelector(s), $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+  const esc = s => String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  const app = $('#app');
+
+  /* ---------- What there is to learn ---------- */
+  const SKILLS = {
+    mult: ['Multiply & Divide', 'math', 'Multiplication means equal groups. Division undoes it.', '6 × 7: use a fact you know. 6 × 5 = 30, and two more 6s is 12. So 30 + 12 = 42. Then you also know 42 ÷ 6 = 7.'],
+    word: ['Story Problems', 'math', 'Read the story twice. Ask: What do I know? What do I need to find? What has to happen first?', '4 bags of 6 apples, and 5 get eaten. First 4 × 6 = 24. Then 24 − 5 = 19.'],
+    pattern: ['Patterns & Rules', 'math', 'Look at how each number changes to become the next one. Check that your rule works every time.', '4, 7, 10, 13: each number is 3 more. The next one is 16.'],
+    nbt: ['Big Numbers', 'math', 'To round, look at the digit just to the right. 5 or more rounds up. 4 or less rounds down.', 'Round 372 to the nearest hundred. The tens digit is 7, so round up to 400.'],
+    frac: ['Fractions', 'math', 'The bottom number tells how many equal parts make a whole. The top number tells how many parts you have.', '1/3 is bigger than 1/8, because cutting something into 3 pieces makes bigger pieces than cutting it into 8.'],
+    time: ['Time & Measuring', 'math', 'To find how long something takes, jump to the next hour first. Then jump the rest of the way.', 'From 2:45 to 3:20: jump 15 minutes to 3:00, then 20 more. That is 35 minutes.'],
+    data: ['Graphs & Data', 'math', 'Before you answer, read the title, the labels, and the key or scale. One picture may stand for more than 1.', 'If ⭐ = 5 and a row has 4 stars, the row shows 4 × 5 = 20.'],
+    area: ['Area & Perimeter', 'math', 'Area is the space inside. Perimeter is the distance around the edge.', 'A 6 by 3 rectangle has an area of 6 × 3 = 18 squares. Its perimeter is 6 + 3 + 6 + 3 = 18 units.'],
+    shape: ['Shapes', 'math', 'Sort shapes by their sides and corners. One shape can belong to more than one group.', 'A square has 4 sides, so it is a quadrilateral. It has 4 right angles, so it is a rectangle too.'],
+    task: ['Big Math Tasks', 'math', 'One story, several questions. Answers from early questions often help with later ones, so write them down.', 'If question 1 asks how many seats there are, question 2 may ask what happens when some are taken.'],
+    story: ['Reading Stories', 'ela', 'Notice how a character feels, what they do, and how they change. Then go back and find the words that prove your answer.', 'If a character "stared at the floor," the author is showing that they may be sad or shy.'],
+    info: ['Reading for Facts', 'ela', 'The main idea is what the whole passage is about. Details are the smaller facts that support it.', 'Headings are clues. A heading like "Staying Warm" tells you what that part will explain.'],
+    listen: ['Listening', 'ela', 'Close your eyes and picture what you hear. You can play it again.', 'Listen for who is speaking, what they want, and why.'],
+    vocab: ['Word Power', 'ela', 'When you meet a new word, look at the words around it. Then look inside it for parts you know.', 'unhelpful = un- (not) + help + -ful (full of). It means "not full of help."'],
+    grammar: ['Grammar & Spelling', 'ela', 'Read each choice aloud in your head. Check the verb, the capitals, and the punctuation.', '"The dogs run" but "The dog runs." One dog needs the s on the verb.'],
+    edit: ['Editing & Research', 'ela', 'Good writing stays on one topic, goes in a clear order, and uses facts from sources you can trust.', 'In a paragraph about penguins, a sentence about trucks does not belong.']
+  };
+  const MATH = Object.keys(SKILLS).filter(k => SKILLS[k][1] === 'math'), ELA = Object.keys(SKILLS).filter(k => SKILLS[k][1] === 'ela');
+  const LEVELS = [['Test Level', 10], ['Harder', 20], ['Much Harder', 40]];
+  const MAXSTARS = Object.keys(SKILLS).length * 9;
+  const AVATARS = [['🐻', 0, 'Bear'], ['🦊', 0, 'Fox'], ['🐸', 0, 'Frog'], ['🦉', 6, 'Owl'], ['🦌', 12, 'Deer'], ['🐢', 20, 'Turtle'], ['🦋', 30, 'Butterfly'], ['🦦', 42, 'Otter'], ['🐺', 56, 'Wolf'], ['🦅', 72, 'Eagle'], ['🐋', 90, 'Whale'], ['🦁', 110, 'Mountain Lion'], ['🐉', 130, 'Dragon'], ['🦄', MAXSTARS, 'Unicorn']];
+  const RANKS = [[0, 'Trail Starter'], [150, 'Pathfinder'], [500, 'Hiker'], [1200, 'Climber'], [2500, 'Ridge Runner'], [5000, 'Peak Seeker'], [9000, 'Summit Star'], [15000, 'Sierra Legend']];
+  const lvStars = (p, lv, n) => Object.entries(p.stars).filter(([k, v]) => k.endsWith(':' + lv) && v >= n).length;
+  const BADGES = [
+    ['first', '🥾', 'First Steps', 'Finish a round', p => tot(p, 'rounds') >= 1],
+    ['perfect', '🌟', 'Triple Star', 'Earn 3 stars in one round', p => Object.values(p.stars).some(v => v === 3)],
+    ['r10', '🎒', 'Packed and Ready', 'Finish 10 rounds', p => tot(p, 'rounds') >= 10],
+    ['r50', '🏕️', 'Base Camp', 'Finish 50 rounds', p => tot(p, 'rounds') >= 50],
+    ['c100', '💯', 'Hundred Club', 'Get 100 right on the first try', p => totals(p).right >= 100],
+    ['c500', '🏔️', 'Five Hundred Club', 'Get 500 right on the first try', p => totals(p).right >= 500],
+    ['s3', '🔥', 'Warming Up', 'Practice 3 days in a row', p => bestStreak(p) >= 3],
+    ['s7', '☀️', 'Full Week', 'Practice 7 days in a row', p => bestStreak(p) >= 7],
+    ['h1', '💪', 'Brave', 'Earn 2 stars on a Harder round', p => lvStars(p, 1, 2) >= 1],
+    ['m1', '🚀', 'Fearless', 'Earn 2 stars on a Much Harder round', p => lvStars(p, 2, 2) >= 1],
+    ['m5', '👑', 'Summit Crew', 'Earn 2 stars on 5 Much Harder skills', p => lvStars(p, 2, 2) >= 5],
+    ['math', '🧮', 'Math Explorer', 'Earn a star in every math skill', p => MATH.every(k => skillStars(p, k) > 0)],
+    ['ela', '📚', 'Word Explorer', 'Earn a star in every English skill', p => ELA.every(k => skillStars(p, k) > 0)],
+    ['test', '📝', 'Test Ready', 'Finish a practice test', p => tot(p, 'tests') >= 1],
+    ['fix', '🔧', 'Fixer', 'Fix 10 missed questions', p => tot(p, 'fixed') >= 10],
+    ['write', '✏️', 'Author', 'Finish a writing task', p => Object.keys(p.wrote).length >= 1]
+  ];
+
+  /* ---------- Saving ----------
+     Counts are kept separately for each device, so moving progress between devices adds up
+     correctly and importing the same code twice changes nothing. */
+  const KEY = 'sierra-stars-v1';
+  const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  let db, saveOK = true;
+  try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { saveOK = false; }
+  if (!db || !db.players) db = { device: rid(), active: null, players: {}, sound: true };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saveOK = true; } catch (e) { saveOK = false; } };
+  const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, seen: {}, missed: [], drafts: {} });
+  const me = () => db.players[db.active];
+  const mine = p => p.dev[db.device] || (p.dev[db.device] = { points: 0, rounds: 0, tests: 0, fixed: 0, stats: {} });
+  const tot = (p, k) => Object.values(p.dev).reduce((a, d) => a + (d[k] || 0), 0);
+  const stat = (p, key) => Object.values(p.dev).reduce((a, d) => { const s = d.stats[key] || [0, 0]; return [a[0] + s[0], a[1] + s[1]]; }, [0, 0]);
+  const totals = p => Object.values(p.dev).reduce((a, d) => { Object.values(d.stats).forEach(s => { a.right += s[0]; a.all += s[1]; }); return a; }, { right: 0, all: 0 });
+  const starSum = p => Object.values(p.stars).reduce((a, b) => a + b, 0);
+  const skillStars = (p, k) => [0, 1, 2].reduce((a, l) => a + (p.stars[k + ':' + l] || 0), 0);
+  const dayNum = d => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+  const today = () => dayNum(new Date());
+  function streak(p) { const s = new Set(p.days); let d = today(), n = 0; if (!s.has(d)) d--; while (s.has(d)) { n++; d--; } return n; }
+  function bestStreak(p) { const a = [...p.days].sort((x, y) => x - y); let b = 0, r = 0; a.forEach((d, i) => { r = i && d === a[i - 1] + 1 ? r + 1 : 1; b = Math.max(b, r); }); return b; }
+  const rank = p => RANKS.filter(r => tot(p, 'points') >= r[0]).pop();
+  function newBadges(p) { const got = BADGES.filter(b => !p.badges[b[0]] && b[4](p)); got.forEach(b => { p.badges[b[0]] = 1; }); return got; }
+  const touchDay = p => { const d = today(); if (!p.days.includes(d)) p.days.push(d); };
+
+  /* ---------- Moving progress to another device ---------- */
+  const enc = o => { let s = ''; new TextEncoder().encode(JSON.stringify(o)).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const dec = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0))));
+  const pack = p => enc({ v: 1, id: p.id, name: p.name, av: p.av, dev: p.dev, stars: p.stars, badges: p.badges, days: p.days, wrote: p.wrote });
+  function unpack(text) { /* Treat the code as untrusted: keep only known fields with sane values. */
+    const m = String(text).trim().match(/(?:#add=)?([A-Za-z0-9_-]{20,})$/); if (!m) return null;
+    let o; try { o = dec(m[1]); } catch (e) { return null; }
+    if (!o || o.v !== 1 || !/^[a-z0-9]{6,20}$/.test(o.id)) return null;
+    const int = (x, max) => Math.max(0, Math.min(max, Math.floor(Number(x)) || 0)), okKey = k => /^[a-z]+:[012]$/.test(k) && Object.hasOwn(SKILLS, k.split(':')[0]);
+    const p = newPlayer(String(o.name || 'Player').slice(0, 20), AVATARS.some(a => a[0] === o.av) ? o.av : '🐻'); p.id = o.id;
+    Object.entries(o.dev || {}).slice(0, 50).forEach(([d, x]) => { if (!/^[a-z0-9]{6,20}$/.test(d) || !x) return; const t = p.dev[d] = { points: int(x.points, 1e7), rounds: int(x.rounds, 1e6), tests: int(x.tests, 1e6), fixed: int(x.fixed, 1e6), stats: {} }; Object.entries(x.stats || {}).forEach(([k, s]) => { if (okKey(k) && Array.isArray(s)) t.stats[k] = [int(s[0], 1e6), int(s[1], 1e6)]; }); });
+    Object.entries(o.stars || {}).forEach(([k, v]) => { if (okKey(k)) p.stars[k] = int(v, 3); });
+    BADGES.forEach(b => { if (o.badges && o.badges[b[0]]) p.badges[b[0]] = 1; });
+    if (Array.isArray(o.days)) p.days = [...new Set(o.days.map(x => int(x, 1e5)))].slice(-800);
+    SS.ela.writing.flat().forEach(w => { if (o.wrote && o.wrote[w.id]) p.wrote[w.id] = 1; });
+    return p;
+  }
+  function merge(p) {
+    const q = db.players[p.id]; if (!q) { db.players[p.id] = p; return; }
+    Object.entries(p.dev).forEach(([d, x]) => { const y = q.dev[d]; if (!y) { q.dev[d] = x; return; } ['points', 'rounds', 'tests', 'fixed'].forEach(k => { y[k] = Math.max(y[k], x[k]); }); Object.entries(x.stats).forEach(([k, s]) => { const t = y.stats[k] || [0, 0]; if (s[1] > t[1]) y.stats[k] = s; }); });
+    Object.entries(p.stars).forEach(([k, v]) => { q.stars[k] = Math.max(q.stars[k] || 0, v); });
+    Object.assign(q.badges, p.badges); Object.assign(q.wrote, p.wrote); q.days = [...new Set([...q.days, ...p.days])];
+  }
+
+  /* ---------- Sound and speech ---------- */
+  let ac;
+  function chime(notes) { if (!db.sound) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); notes.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .1; o.frequency.value = f; o.type = 'triangle'; g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .25); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .26); }); } catch (e) { /* sound is optional */ } }
+  const canSpeak = 'speechSynthesis' in window;
+  let talkId = 0;
+  function speak(text, done) {
+    if (!canSpeak) return; const id = ++talkId; speechSynthesis.cancel();
+    const bits = text.replace(/\s+/g, ' ').match(/[^.!?]+[.!?]*["”]?\s*/g) || [text]; let i = 0;
+    const next = () => { if (id !== talkId) return; if (i >= bits.length) { if (done) done(); return; } const u = new SpeechSynthesisUtterance(bits[i++]); u.lang = 'en-US'; u.rate = .92; u.onend = next; u.onerror = () => { if (id === talkId && done) done(true); }; speechSynthesis.speak(u); }; next();
+  }
+  const hush = () => { talkId++; if (canSpeak) speechSynthesis.cancel(); };
+  const plain = html => { const d = document.createElement('div'); d.innerHTML = html.replace(/<br>/g, '. ').replace(/<\/p>/g, '</p> '); return d.textContent.replace(/ × /g, ' times ').replace(/ ÷ /g, ' divided by ').replace(/ − /g, ' minus '); };
+
+  /* ---------- Building rounds ---------- */
+  function fresh(p, items) { /* least-seen first, random within ties */ return shuffle(items).sort((a, b) => (p.seen[a.id] || 0) - (p.seen[b.id] || 0)); }
+  const tag = (q, skill, level, set) => Object.assign(q, { skill, level, set });
+  function mathQs(skill, level, n) { const out = []; let ts = []; const had = new Set(); for (let tries = 0; out.length < n && tries < 200; tries++) { if (!ts.length) ts = shuffle(SS.mathGens[skill][level]); const q = ts.pop()(), k = q.q + (q.v || '') + JSON.stringify(q.rows || ''); if (had.has(k)) continue; had.add(k); out.push(tag(q, skill, level)); } return out; }
+  function setQs(p, skill, level) {
+    if (skill === 'task') { const t = SS.mathTasks[level]; const k = 'task' + level; const i = (p.seen[k] || 0) % t.length; p.seen[k] = i + 1; const s = t[i](); return s.qs.map(q => tag(q, skill, level, { title: s.title, text: s.text, v: s.v })); }
+    const s = fresh(p, SS.ela.passages[skill][level])[0]; p.seen[s.id] = (p.seen[s.id] || 0) + 1;
+    return SS.ela.passageQs(s).map(q => tag(q, skill, level, { title: s.title, text: s.text, listen: s.listen }));
+  }
+  function bankQs(p, skill, level, n) { const a = fresh(p, SS.ela.bankQs(skill, level)).slice(0, n); a.forEach(q => { p.seen[q.id] = (p.seen[q.id] || 0) + 1; }); return a.map(q => tag(q, skill, level)); }
+  function questions(p, skill, level, n) { return SS.mathGens[skill] ? mathQs(skill, level, n) : SS.ela.bank[skill] ? bankQs(p, skill, level, n) : setQs(p, skill, level); }
+
+  let round = null;
+  function startRound(skill, level) { round = { kind: 'practice', skill, level, qs: questions(me(), skill, level, 8), i: 0, marks: [], pts: 0 }; save(); go('round'); }
+  function startTest(sub) {
+    const p = me(); const qs = sub === 'math' ? [...shuffle(MATH.filter(k => k !== 'task').flatMap(k => questions(p, k, 0, 2))), ...questions(p, 'task', 0)]
+      : [...questions(p, 'story', 0), ...questions(p, 'info', 0), ...questions(p, 'listen', 0), ...shuffle(['vocab', 'grammar', 'edit'].flatMap(k => questions(p, k, 0, 3)))];
+    round = { kind: 'test', sub, qs, i: 0, marks: [], pts: 0, replies: [] }; save(); go('round');
+  }
+  function startFix() { const p = me(); round = { kind: 'fix', qs: p.missed.slice(0, 8).map(q => JSON.parse(JSON.stringify(q))), i: 0, marks: [], pts: 0 }; go('round'); }
+
+  /* ---------- Screens ---------- */
+  const starRow = (n, big) => `<span class="stars${big ? ' big' : ''}" role="img" aria-label="${n} of 3 stars">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</span>`;
+  function scene(p) { /* the avatar climbs the ridge as stars are earned */
+    const f = Math.min(1, starSum(p) / MAXSTARS), pts = [[470, 204], [650, 190], [545, 166], [725, 146], [655, 126], [825, 110], [765, 94], [890, 62], [905, 30]];
+    const seg = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1])), L = seg.reduce((a, b) => a + b); let d = f * L, i = 0; while (i < seg.length - 1 && d > seg[i]) d -= seg[i++];
+    const t = Math.min(1, d / seg[i]), x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t, trail = pts.map(q => q.join(',')).join(' ');
+    return `<svg class="scene" viewBox="0 -30 1000 270" preserveAspectRatio="xMaxYMax slice" role="img" aria-label="Mountain trail. You have climbed ${Math.round(f * 100)} percent of the way to the top.">
+      <circle cx="600" cy="74" r="34" fill="#ffd166"/><path d="M0 150L130 84l90 56 130-88 120 80 110-56 150 88 270-70v176H0z" fill="#8fb6cf"/>
+      <path d="M0 208L190 168l140 10 140-50 120 10 140-64 70 10L905 30l95 74v136H0z" fill="#24577a"/><path d="M905 30l-42 22 16 2 12 14 16-10 18 12 8-16 20 3z" fill="#fff"/>
+      <polyline points="${trail}" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>
+      <path d="M905 30V4l22 8-22 8" fill="#f2711c" stroke="#f2711c" stroke-width="2"/><path d="M0 222q250-28 500-6t500-10v34H0z" fill="#1c7a55"/>
+      <circle cx="${x}" cy="${y - 19}" r="21" fill="#fff"/><text x="${x}" y="${y - 10}" font-size="25" text-anchor="middle">${p.av}</text></svg>`;
+  }
+  function suggest(p) { for (let l = 0; l < 3; l++) { const a = Object.keys(SKILLS).filter(k => (p.stars[k + ':' + l] || 0) < 2); if (a.length) { a.sort((x, y) => stat(p, x + ':' + l)[1] - stat(p, y + ':' + l)[1]); const other = p.last && SKILLS[p.last][1] === 'math' ? 'ela' : 'math'; return [a.find(k => SKILLS[k][1] === other) || a[0], l]; } } return [pick(Object.keys(SKILLS)), 2]; }
+  function table(p, keys, title) {
+    return `<section class="track"><div class="thead"><h2>${title}</h2>${LEVELS.map((l, i) => `<span class="lv l${i}">${l[0]}<small>${l[1]} points each</small></span>`).join('')}</div>
+      ${keys.map(k => `<div class="row"><button class="name" data-learn="${k}">${SKILLS[k][0]}<small>See a tip</small></button>${LEVELS.map((l, i) => `<button class="cell l${i}" data-play="${k}:${i}" aria-label="${SKILLS[k][0]}, ${l[0]}, ${p.stars[k + ':' + i] || 0} of 3 stars"><span class="mini">${l[0]}</span>${starRow(p.stars[k + ':' + i] || 0)}</button>`).join('')}</div>`).join('')}</section>`;
+  }
+  const screens = {
+    welcome() {
+      app.innerHTML = `<main class="card narrow"><h1>Welcome to Sierra Stars</h1><p>Practice for the third grade state test, then climb past it. Every right answer earns points, and every good round earns stars.</p>
+        <form id="new"><label for="nm">What should we call you?</label><input id="nm" maxlength="20" autocomplete="off" required placeholder="A nickname is great">
+        <fieldset><legend>Pick an animal</legend><div class="avs">${AVATARS.filter(a => !a[1]).map((a, i) => `<label class="av"><input type="radio" name="av" value="${a[0]}" ${i ? '' : 'checked'}><span aria-label="${a[2]}">${a[0]}</span></label>`).join('')}</div></fieldset>
+        <button class="btn">Start climbing</button></form><p class="fine">Everything is saved only on this device. ${Object.keys(db.players).length ? '<a href="#players">Go back to players</a>' : 'Already playing somewhere else? <a href="#players">Bring your stars here</a>'}</p></main>`;
+      $('#new').onsubmit = e => { e.preventDefault(); const n = $('#nm').value.trim(); if (!n) return; const p = newPlayer(n, $('input[name=av]:checked').value); db.players[p.id] = p; db.active = p.id; save(); go('home'); };
+    },
+    home() {
+      const p = me(), [k, l] = suggest(p), nx = RANKS.find(r => r[0] > tot(p, 'points')), s = streak(p), tried = tot(p, 'rounds') > 0;
+      app.innerHTML = `<main><section class="hero">${scene(p)}<div class="hi"><h1>${tried ? 'Welcome back' : 'Hello'}, ${esc(p.name)}!</h1><p><b>${rank(p)[1]}</b>${nx ? `. ${c(nx[0] - tot(p, 'points'))} points to ${nx[1]}` : ''}${s > 1 ? `. ${s} days in a row 🔥` : ''}</p>
+        <button class="btn go" data-play="${k}:${l}">${tried ? 'Next up' : 'Start with'}: ${SKILLS[k][0]}<small>${LEVELS[l][0]}</small></button></div></section>
+        ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
+        <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>23 questions, no hints</span></button>
+        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${SS.ela.writing.flat().length} finished</span></a></div>
+        ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
+    },
+    rewards() {
+      const p = me(), st = starSum(p);
+      app.innerHTML = `<main class="page"><h1>Rewards</h1><p>You have <b>${st} of ${MAXSTARS} stars</b> and <b>${c(tot(p, 'points'))} points</b>. Your rank is <b>${rank(p)[1]}</b>.</p>
+        <h2>Animals</h2><p>Earn stars to unlock more. Tap one to use it.</p><div class="avs wide">${AVATARS.map(a => `<button class="av ${p.av === a[0] ? 'sel' : ''}" data-av="${a[0]}" ${st < a[1] ? 'disabled' : ''} aria-pressed="${p.av === a[0]}"><span aria-hidden="true">${a[0]}</span>${a[2]}<small>${st < a[1] ? `${a[1]} stars` : p.av === a[0] ? 'Yours now' : 'Unlocked'}</small></button>`).join('')}</div>
+        <h2>Badges</h2><ul class="badges">${BADGES.map(b => `<li class="${p.badges[b[0]] ? 'got' : ''}"><span aria-hidden="true">${b[1]}</span><b>${b[2]}</b><small>${b[3]}${p.badges[b[0]] ? '. Earned!' : ''}</small></li>`).join('')}</ul></main>`;
+    },
+    players() {
+      const p = me(), t = p && totals(p);
+      app.innerHTML = `<main class="page"><h1>Players and progress</h1><div class="plist">${Object.values(db.players).map(x => `<button data-switch="${x.id}" class="${x.id === db.active ? 'sel' : ''}"><span aria-hidden="true">${x.av}</span><b>${esc(x.name)}</b><small>${starSum(x)} stars${x.id === db.active ? ', playing now' : ''}</small></button>`).join('')}<a href="#welcome"><b>Add a player</b></a></div>
+      ${p ? `<h2>How ${esc(p.name)} is doing</h2><p>${t.all ? `${c(t.right)} of ${c(t.all)} questions right on the first try (${Math.round(100 * t.right / t.all)}%), in ${c(tot(p, 'rounds'))} rounds and ${tot(p, 'tests')} practice tests.` : 'No questions answered yet.'}</p>
+        ${t.all ? `<div class="scroll"><table class="report"><tr><th>Skill</th>${LEVELS.map(l => `<th>${l[0]}</th>`).join('')}</tr>${Object.keys(SKILLS).map(k => `<tr><th>${SKILLS[k][0]}</th>${[0, 1, 2].map(l => { const s = stat(p, k + ':' + l), v = s[1] ? Math.round(100 * s[0] / s[1]) : null; return `<td class="${v === null ? '' : v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo'}">${v === null ? '–' : `${v}%<small>${s[0]} of ${s[1]}</small>`}</td>`; }).join('')}</tr>`).join('')}</table></div>` : ''}
+        <h2>Play on another device</h2><p>Copy this link and open it on the other device. Stars and points from both places are combined. The Fix-it box and writing stay on this device.</p>
+        <div class="copy"><input id="code" readonly aria-label="Transfer link" value="${esc(location.href.split('#')[0] + '#add=' + pack(p))}"><button class="btn" id="copy">Copy link</button></div><p class="fine">The link contains this player's nickname and scores, so share it only with yourself.</p>` : ''}
+        <h2>Bring stars to this device</h2><div class="copy"><input id="paste" aria-label="Paste a transfer link" placeholder="Paste the link here"><button class="btn" id="bring">Add</button></div><p id="msg" role="status"></p>
+        <h2>Settings</h2><label class="check"><input type="checkbox" id="snd" ${db.sound ? 'checked' : ''}> Play sounds</label>${p ? `<button class="link danger" id="del">Delete ${esc(p.name)} from this device</button>` : ''}</main>`;
+      if (p) { $('#copy').onclick = async () => { const i = $('#code'); try { await navigator.clipboard.writeText(i.value); } catch (e) { i.select(); document.execCommand('copy'); } $('#copy').textContent = 'Copied'; };
+        $('#del').onclick = () => { if (confirm(`Delete ${p.name} and all of their stars from this device? This cannot be undone.`)) { delete db.players[p.id]; db.active = Object.keys(db.players)[0] || null; save(); go(db.active ? 'players' : 'welcome'); } }; }
+      $('#bring').onclick = () => bring($('#paste').value);
+      $('#snd').onchange = e => { db.sound = e.target.checked; save(); };
+    },
+    writing() {
+      const p = me();
+      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2>${ws.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.kind}${p.wrote[w.id] ? ' ✓' : ''}</b>${w.prompt}</button>`).join('')}`).join('')}</main>`;
+    },
+    round: () => round ? ask() : go('home')
+  };
+  function writeOne(id) {
+    const p = me(), l = SS.ela.writing.findIndex(a => a.some(w => w.id === id)), w = SS.ela.writing[l].find(x => x.id === id);
+    app.innerHTML = `<main class="page"><h1>${w.kind} writing</h1><p class="big">${w.prompt}</p><textarea id="tx" aria-label="Your writing" rows="14" placeholder="Start writing here">${esc(p.drafts[id] || '')}</textarea><p id="wc" class="fine"></p>
+      <h2>Check your work</h2>${w.checks.map(x => `<label class="check"><input type="checkbox"> ${x}</label>`).join('')}<div class="acts"><button class="btn" id="fin">I am finished</button><a href="#writing" class="link">Save and go back</a></div><p id="msg" role="status"></p></main>`;
+    const tx = $('#tx'), n = () => (tx.value.trim().match(/\S+/g) || []).length, up = () => { $('#wc').textContent = `${n()} words. Try for at least ${w.min}. Your writing saves by itself.`; };
+    up(); tx.oninput = () => { p.drafts[id] = tx.value; save(); up(); };
+    $('#fin').onclick = () => { if (n() < w.min) { $('#msg').textContent = `You need ${w.min - n()} more words. Could you add a detail or an example?`; return; } if ($$('.check input').some(b => !b.checked)) { $('#msg').textContent = 'Read your writing again and check every box when it is true.'; return; }
+      const first = !p.wrote[id]; p.wrote[id] = 1; const pts = first ? [30, 60, 120][l] : 0; mine(p).points += pts; touchDay(p); const b = newBadges(p); save(); chime([523, 659, 784]); top();
+      $('#msg').innerHTML = `<b>${first ? `You earned ${pts} points!` : 'Saved!'}</b> ${b.map(x => `New badge: ${x[1]} ${x[2]}.`).join(' ')} Now read it aloud to someone.`; };
+  }
+
+  /* ---------- Asking a question ---------- */
+  function ask() {
+    hush(); $$('.fall').forEach(x => x.remove()); const r = round, q = r.qs[r.i], test = r.kind === 'test'; r.tries = 0; r.done = false;
+    const s = q.set, showWords = s && (!s.listen || !canSpeak);
+    const passage = s ? `<article class="passage" tabindex="0" aria-label="Passage"><h2>${s.title}</h2>${s.listen ? `<button class="btn play" id="play" ${canSpeak ? '' : 'hidden'}>▶ Play</button><p class="fine" id="lnote">${canSpeak ? 'Listen first. You can play it as many times as you like.' : 'This browser cannot read aloud, so ask someone to read this to you.'}</p>` : ''}<div id="words" ${showWords ? '' : 'hidden'}>${s.text}${s.v || ''}</div></article>` : '';
+    let input;
+    if (q.t === 'mc') input = `<div class="opts" role="radiogroup" aria-label="Choices">${q.opts.map((o, i) => `<label class="opt"><input type="radio" name="o" value="${i}"><span>${o}</span></label>`).join('')}</div>`;
+    else if (q.t === 'multi') input = `<div class="opts">${q.opts.map((o, i) => `<label class="opt"><input type="checkbox" name="o" value="${i}"><span>${o}</span></label>`).join('')}</div>`;
+    else if (q.t === 'num') input = `<div class="nums"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Your answer" maxlength="9">${q.unit ? `<span>${q.unit}</span>` : ''}</div>`;
+    else if (q.t === 'frac') input = `<div class="fin"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Top number" maxlength="4"><hr><input id="d" inputmode="numeric" autocomplete="off" aria-label="Bottom number" maxlength="4"></div>`;
+    else input = `<table class="tf"><tr><td></td>${q.cols.map(x => `<th>${x}</th>`).join('')}</tr>${q.rows.map((x, i) => `<tr><th>${x}</th>${q.cols.map((y, j) => `<td><label><input type="radio" name="g${i}" value="${j}" aria-label="${y}"></label></td>`).join('')}</tr>`).join('')}</table>`;
+    app.innerHTML = `<main class="round ${s ? 'split' : ''}"><div class="bar"><button class="link" id="quit">Leave</button><div class="prog" role="progressbar" aria-label="Question ${r.i + 1} of ${r.qs.length}" aria-valuemin="0" aria-valuemax="${r.qs.length}" aria-valuenow="${r.i}">${r.qs.map((_, i) => `<i class="${i < r.i ? (test ? 'done' : r.marks[i] === 1 ? 'ok' : r.marks[i] ? 'half' : 'no') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><span>${r.i + 1} of ${r.qs.length}</span></div>
+      ${passage}<form class="q card" novalidate><p class="tag l${q.level}">${SKILLS[q.skill][0]}${test ? '' : ', ' + LEVELS[q.level][0]}</p><h1 class="prompt-text" tabindex="-1">${q.q}</h1>${canSpeak && !(s && !s.listen) ? '<button type="button" class="link say" id="say">🔊 Read it to me</button>' : ''}${q.v || ''}${input}<div id="fb" role="status"></div><div class="acts"><button class="btn" id="ok">${test ? 'Next' : 'Check'}</button></div></form></main>`;
+    window.scrollTo(0, 0); const f = $('form.q');
+    f.onsubmit = e => { e.preventDefault(); r.done ? advance() : submit(q); };
+    f.oninput = () => { if (!r.done) $$('.miss', f).forEach(x => x.classList.remove('miss')); };
+    $('#quit').onclick = () => { if (r.i === 0 || confirm(test ? 'Leave the practice test? Your answers will not be saved.' : 'Leave this round? You keep your points, but the round will not earn stars.')) { round = null; hush(); go('home'); } };
+    if ($('#say')) $('#say').onclick = () => speak(plain(q.q) + '. ' + (q.opts || q.rows || []).map(plain).join('. '));
+    if ($('#play')) $('#play').onclick = () => { const b = $('#play'); if (b.dataset.on) { hush(); b.dataset.on = ''; b.textContent = '▶ Play again'; return; } b.dataset.on = 1; b.textContent = '■ Stop'; speak(plain(s.text), err => { if (!b.isConnected) return; b.dataset.on = ''; b.textContent = '▶ Play again'; if (err) { $('#words').hidden = false; $('#lnote').textContent = 'The voice is not working here, so you can read the words instead.'; } }); };
+    const n = $('#n'); if (n && !s && matchMedia('(pointer:fine)').matches) n.focus(); else $('.prompt-text').focus({ preventScroll: true });
+  }
+  function read(q) { /* returns null when the answer is not complete */
+    if (q.t === 'mc') { const x = $('input[name=o]:checked'); return x && +x.value; }
+    if (q.t === 'multi') { const a = $$('input[name=o]:checked').map(x => +x.value); return a.length ? a : null; }
+    const int = s => { s = $(s).value.replace(/[,\s$]/g, ''); return /^\d+$/.test(s) ? +s : null; };
+    if (q.t === 'num') return int('#n');
+    if (q.t === 'frac') { const a = [int('#n'), int('#d')]; return a[0] === null || !a[1] ? null : a; }
+    const g = q.rows.map((_, i) => { const x = $(`input[name=g${i}]:checked`); return x ? +x.value : null; }); return g.includes(null) ? null : g;
+  }
+  const right = (q, a) => q.t === 'frac' ? a[0] * q.a[1] === a[1] * q.a[0] : JSON.stringify(a) === JSON.stringify(q.a);
+  const show = (q, a) => q.t === 'mc' ? q.opts[a] : q.t === 'multi' ? a.map(i => q.opts[i]).join('; ') : q.t === 'frac' ? SS.fr(a[0], a[1]) : q.t === 'num' ? c(a) + (q.unit ? ' ' + q.unit : '') : q.rows.map((x, i) => `${x} <b>${q.cols[a[i]]}</b>`).join('<br>');
+  function record(q, first) { const p = me(), k = q.skill + ':' + q.level, s = mine(p).stats, t = s[k] || (s[k] = [0, 0]); t[1]++; if (first) t[0]++; touchDay(p); }
+  function keepMissed(q) { const p = me(), k = x => x.q + (x.v || '') + (x.set ? x.set.title : ''); const o = JSON.parse(JSON.stringify(q)); p.missed = p.missed.filter(x => k(x) !== k(o)); p.missed.push(o); if (p.missed.length > 40) p.missed.shift(); }
+  function submit(q) {
+    const r = round, p = me(), fb = $('#fb'), a = read(q);
+    if (a === null) { fb.innerHTML = `<p class="note">${q.t === 'grid' ? 'Choose an answer in every row.' : q.t === 'num' ? 'Type a whole number.' : q.t === 'frac' ? 'Type a top number and a bottom number.' : 'Choose an answer first.'}</p>`; return; }
+    const ok = right(q, a);
+    if (r.kind === 'test') { r.marks.push(ok ? 1 : 0); r.replies.push(a); r.i++; r.i < r.qs.length ? ask() : finishTest(); return; }
+    r.tries++;
+    if (!ok && r.tries === 1) { chime([330, 294]); $$('input:checked,#n,#d').forEach(x => (x.closest('.opt') || x).classList.add('miss')); fb.innerHTML = `<div class="hint"><b>Not yet. Here is a hint.</b><p>${q.hint}</p></div>`; $('#ok').textContent = 'Try again'; record(q, false); fb.scrollIntoView({ block: 'nearest' }); return; }
+    if (r.tries === 1) record(q, true);
+    const mark = ok ? (r.tries === 1 ? 1 : .5) : 0, pts = Math.round(LEVELS[q.level][1] * mark); r.marks.push(mark); r.pts += pts; mine(p).points += pts; r.done = true;
+    if (r.kind === 'fix') { if (ok) { const i = p.missed.findIndex(x => x.q === q.q && (x.v || '') === (q.v || '')); if (i >= 0) p.missed.splice(i, 1); mine(p).fixed++; } } else if (mark < 1) keepMissed(q);
+    save(); top();
+    $$('form.q input').forEach(x => { x.disabled = true; });
+    if (q.t === 'mc' || q.t === 'multi') $$('.opt').forEach((x, i) => { x.classList.remove('miss'); if ([].concat(q.a).includes(i)) x.classList.add('yes'); else if ($('input', x).checked) x.classList.add('miss'); });
+    chime(ok ? [523, 659, 784] : [330, 294]);
+    fb.innerHTML = `<div class="${ok ? 'good' : 'hint'}"><b>${ok ? `${r.tries === 1 ? pick(['Yes!', 'You got it!', 'Exactly right!', 'Great thinking!']) : 'You worked it out!'} +${pts} points` : 'Here is how it works.'}</b>${ok ? '' : `<p>Answer: ${show(q, q.a)}</p>`}<p>${q.why}</p></div>`;
+    if (q.set && q.set.listen && r.i === r.qs.length - 1) $('#words').hidden = false;
+    $('#ok').textContent = r.i + 1 < r.qs.length ? 'Next question' : 'See my stars'; $('#ok').focus(); $('#ok').scrollIntoView({ block: 'nearest' });
+  }
+  function advance() { round.i++; round.i < round.qs.length ? ask() : finish(); }
+  function endHTML(b, before) { const p = me(), un = AVATARS.filter(a => a[1] > before && a[1] <= starSum(p)); return [...b.map(x => `<li><span aria-hidden="true">${x[1]}</span> New badge: <b>${x[2]}</b></li>`), ...un.map(a => `<li><span aria-hidden="true">${a[0]}</span> New animal: <b>${a[2]}</b></li>`)].join(''); }
+  function finish() {
+    hush(); const r = round, p = me(), score = r.marks.reduce((a, b) => a + b, 0) / r.marks.length, before = starSum(p), ones = r.marks.filter(x => x === 1).length; mine(p).rounds++;
+    if (r.kind === 'fix') { const b = newBadges(p); save(); top(); const fixed = r.marks.filter(x => x).length; app.innerHTML = `<main class="card narrow end"><h1>You fixed ${fixed} of ${r.marks.length}!</h1><p>Going back to hard questions is how you get stronger.</p><p class="pts">+${r.pts} points</p><ul class="won">${endHTML(b, before)}</ul><div class="acts">${p.missed.length ? '<button class="btn" data-fix>Keep fixing</button>' : ''}<a class="link" href="#home">Back to the trail</a></div></main>`; round = null; return; }
+    const st = score >= .9 ? 3 : score >= .8 ? 2 : score >= .6 ? 1 : 0, k = r.skill + ':' + r.level, best = p.stars[k] || 0; p.stars[k] = Math.max(best, st); p.last = r.skill;
+    const b = newBadges(p); save(); top(); if (st) chime([523, 659, 784, 1047].slice(0, st + 1));
+    const up = st >= 2 && r.level < 2, down = st === 0 && r.level > 0;
+    app.innerHTML = `<main class="card narrow end">${starRow(st, true)}<h1>${['Good practice!', 'You earned a star!', 'Two stars. Strong work!', 'Three stars! Amazing!'][st]}</h1><p>${ones} of ${r.marks.length} right on the first try in ${SKILLS[r.skill][0]}, ${LEVELS[r.level][0]}.${st < best ? ' Your best is still saved.' : ''}</p>${r.pts ? `<p class="pts">+${r.pts} points</p>` : ''}
+      <ul class="won">${endHTML(b, before)}</ul>${st < 3 ? `<p>${st === 0 ? 'Read the tip, then try again. ' : ''}${st < 2 ? 'Missed questions are waiting in your Fix-it box.' : 'Get almost every one right on the first try for three stars.'}</p>` : ''}
+      <div class="acts">${up ? `<button class="btn" data-play="${r.skill}:${r.level + 1}">Climb to ${LEVELS[r.level + 1][0]}</button>` : down ? `<button class="btn" data-play="${r.skill}:${r.level - 1}">Practice ${LEVELS[r.level - 1][0]}</button>` : ''}<button class="btn ${up || down ? 'alt' : ''}" data-play="${k}">Play again</button>${st === 0 ? `<button class="link" data-learn="${r.skill}">See the tip</button>` : ''}<a class="link" href="#home">Back to the trail</a></div></main>`;
+    if (st === 3 && !matchMedia('(prefers-reduced-motion:reduce)').matches) for (let i = 0; i < 26; i++) { const s = document.createElement('i'); s.className = 'fall'; s.textContent = '★'; s.style.cssText = `left:${Math.random() * 100}vw;animation-delay:${Math.random() * .8}s;font-size:${14 + Math.random() * 22}px`; s.onanimationend = () => s.remove(); document.body.append(s); }
+    round = null;
+  }
+  function finishTest() {
+    hush(); const r = round, p = me(), before = starSum(p), n = r.marks.filter(x => x).length, by = {}; r.pts = n * 10;
+    r.qs.forEach((q, i) => { record(q, !!r.marks[i]); if (!r.marks[i]) keepMissed(q); const t = by[q.skill] || (by[q.skill] = [0, 0]); t[1]++; t[0] += r.marks[i]; });
+    const d = mine(p); d.points += r.pts; d.tests++; const b = newBadges(p); save(); top(); chime([523, 659, 784]);
+    const pct = Math.round(100 * n / r.qs.length), weak = Object.entries(by).filter(x => x[1][0] < x[1][1]).sort((a, z) => a[1][0] / a[1][1] - z[1][0] / z[1][1])[0], miss = r.qs.map((q, i) => [q, i]).filter(x => !r.marks[x[1]]);
+    app.innerHTML = `<main class="page"><h1>You got ${n} of ${r.qs.length} right</h1><p>${pct >= 85 ? 'You are ready for more. Try the Harder rounds next.' : pct >= 60 ? 'Good work. A little practice on the skills below will help.' : 'Now you know what to practice. That is what this test is for.'} <b>+${r.pts} points</b></p><ul class="won">${endHTML(b, before)}</ul>
+      <h2>Skill by skill</h2><table class="report">${Object.entries(by).map(([k, t]) => `<tr><th>${SKILLS[k][0]}</th><td class="${t[0] === t[1] ? 'hi' : t[0] / t[1] >= .5 ? 'mid' : 'lo'}">${t[0]} of ${t[1]}</td></tr>`).join('')}</table>
+      <div class="acts">${weak ? `<button class="btn" data-play="${weak[0]}:0">Practice ${SKILLS[weak[0]][0]}</button>` : ''}<a class="link" href="#home">Back to the trail</a></div>
+      ${miss.length ? `<h2>Look back at these</h2>${miss.map(([q, i]) => `<details class="back"><summary>${q.q.replace(/<br>/g, ' ')}</summary>${q.v || ''}<p>You said: ${show(q, r.replies[i])}</p><p>Answer: ${show(q, q.a)}</p><p>${q.why}</p></details>`).join('')}` : ''}
+      <p class="fine">This is practice, not an official score. The real test changes its questions as you go and reports a scale score.</p></main>`;
+    round = null; window.scrollTo(0, 0);
+  }
+
+  /* ---------- Shell ---------- */
+  function top() { const p = me(); $('#top').innerHTML = `<a class="logo" href="#home">Sierra <span>★</span> Stars</a>${p ? `<nav><a href="#rewards" class="count" aria-label="${starSum(p)} stars, ${tot(p, 'points')} points. Open rewards"><b>★ ${starSum(p)}</b><b>${c(tot(p, 'points'))} <small>points</small></b></a><a href="#players" class="who" aria-label="Players and progress"><span aria-hidden="true">${p.av}</span></a></nav>` : ''}`; }
+  function go(v) { if (location.hash === '#' + v) route(); else location.hash = v; }
+  function bring(text) { const p = unpack(text); if (!p) { const m = $('#msg'); if (m) m.textContent = 'That link does not look right. Copy the whole link and try again.'; return false; } if (!confirm(`Add ${p.name} (${starSum(p)} stars, ${c(tot(p, 'points'))} points) to this device?`)) return false; merge(p); db.active = p.id; save(); go('home'); return true; }
+  function route() {
+    hush(); const h = location.hash.slice(1);
+    if (h.startsWith('add=')) { const t = h; history.replaceState(null, '', '#players'); if (bring('#' + t)) return; }
+    let v = location.hash.slice(1) || 'home'; if (v !== 'round') round = null;
+    if (v.startsWith('write-') && me() && SS.ela.writing.flat().some(w => 'write-' + w.id === v)) { top(); writeOne(v.slice(6)); window.scrollTo(0, 0); return; }
+    if (!Object.hasOwn(screens, v)) v = 'home'; if (!me() && v !== 'players') v = 'welcome';
+    top(); screens[v](); if (v !== 'round') window.scrollTo(0, 0);
+  }
+  function learn(k) { const d = $('#tip'), p = me(), l = [0, 1, 2].find(i => (p.stars[k + ':' + i] || 0) < 2) ?? 2; d.innerHTML = `<h2>${SKILLS[k][0]}</h2><p>${SKILLS[k][2]}</p><div class="ex"><b>Example</b><p>${SKILLS[k][3]}</p></div><div class="acts"><button class="btn" data-play="${k}:${l}">Practice ${LEVELS[l][0]}</button><button class="link" data-close>Close</button></div>`; d.showModal(); }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.play) { $('#tip').close(); const [k, l] = d.play.split(':'); startRound(k, +l); }
+    else if (d.learn) learn(d.learn); else if ('close' in d) $('#tip').close();
+    else if (d.test) startTest(d.test); else if ('fix' in d) startFix();
+    else if (d.av) { me().av = d.av; save(); route(); } else if (d.switch) { db.active = d.switch; save(); go('home'); }
+    else if (d.write) go('write-' + d.write);
+  });
+  window.addEventListener('hashchange', route);
+  route();
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

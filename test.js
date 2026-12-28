@@ -1,5 +1,5 @@
 /* Run with: node test.js   Checks every question template many times. */
-require('./js/core.js'); require('./js/ways.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/examples.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js');
+require('./js/core.js'); require('./js/ways.js'); require('./js/math.js'); require('./js/ela.js'); require('./js/ela-more.js'); require('./js/official.js'); require('./js/examples.js'); require('./js/prompts.js'); require('./js/ptasks.js'); require('./js/assess.js'); require('./js/backup.js'); require('./js/tools.js');
 const SS = globalThis.SS; let n = 0; const bad = new Map();
 const fail = (w, m, q) => { const k = w + ': ' + m; if (!bad.has(k)) bad.set(k, q && q.q); };
 const val = s => { const m = String(s).match(/^<span class="fr"><b>(\d+)<\/b><i>\/<\/i><b>(\d+)<\/b><\/span>$/); return m ? m[1] / m[2] : null; };
@@ -60,4 +60,13 @@ SS.ela.writing.forEach((ws, l) => ws.forEach(w => {
   if (!w.name || !w.prompt || w.checks.length < 5 || /undefined|\[object/.test(f) || !f.includes(w.prompt)) fail(w.id, 'writing prompt');
 }));
 SS.ptasks.forEach(w => { if (/undefined|\[object/.test(SS.assess.file(w, 0, 'My writing.', { short: ['a', 'b'], matchRight: 3 }))) fail(w.id, 'full task file'); });
+/* Header tools and backups */
+for (let i = 0; i < 5000; i++) { const g = SS.tools.gate(), m = g.q.match(/\d+/g).map(Number); if (m.length !== 2 || g.a < 1 || ![m[0] + m[1], m[0] - m[1]].includes(g.a) || /undefined/.test(g.q)) fail('gate', 'bad story', g); }
+for (const [a, b] of [['Habitat ', 'habitat'], ['“fox’s”', 'fox'], ['well-known,', 'well-known'], ['two words', null], ['42', null], ['a', null], ["don't", "don't"]]) if (SS.tools.oneWord(a) !== b) fail('oneWord', a + ' gave ' + SS.tools.oneWord(a));
+{ const E = (id, x) => ({ meta: { id, stems: [id.replace(/:.*/, '')], offensive: false }, hwi: { hw: 'run' }, fl: 'verb', shortdef: ['to go {it}fast{/it}'], ...x });
+  let r = SS.tools.digest([E('run:1', { meta: { id: 'run:1', stems: ['run', 'ran'], offensive: false }, def: [{ sseq: [[['sense', { dt: [['text', '{bc}x'], ['vis', [{ t: 'She {it}ran{/it} home.' }]]] }]]] }] }), E('runway')], 'ran');
+  if (r.list.length !== 1 || r.list[0].defs[0] !== 'to go fast' || r.list[0].ex !== 'She ran home.') fail('dictionary', 'entry ' + JSON.stringify(r));
+  r = SS.tools.digest([E('bad', { meta: { id: 'bad', stems: ['bad'], offensive: true } })], 'bad'); if (r.list.length || !r.hidden) fail('dictionary', 'offensive entry shown');
+  r = SS.tools.digest(['one', 'two'], 'x'); if (r.near.length !== 2) fail('dictionary', 'suggestions');
+  for (const t of ['', '{}', '[]', 'null', '{"players":{}}', '{"app":"sierra-stars","kind":"backup","v":2,"players":{}}']) { let ok = false; try { SS.backup.parse(t); } catch (e) { ok = true; } if (!ok) fail('backup', 'accepted ' + t); } }
 console.log(`${n} questions checked, ${bad.size} problems`); bad.forEach((q, k) => console.log(' ✗', k, '\n    ', q)); process.exit(bad.size ? 1 : 0);

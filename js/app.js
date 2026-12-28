@@ -56,12 +56,16 @@
      correctly and importing the same code twice changes nothing. */
   const KEY = 'sierra-stars-v1';
   const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-  let db, saveOK = true;
-  try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { saveOK = false; }
-  if (!db || !db.players) db = { device: rid(), active: null, players: {}, sound: true };
-  Object.values(db.players).forEach(p => { p.off = p.off || {}; }); /* players saved by an earlier version */
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saveOK = true; } catch (e) { saveOK = false; } };
+  let db, saveOK = true, raw = null;
+  try { raw = localStorage.getItem(KEY); db = JSON.parse(raw); } catch (e) { if (raw === null) saveOK = false; }
+  if (!db || !db.players || typeof db.players !== 'object') {
+    db = { device: rid(), active: null, players: {}, sound: true };
+    if (raw) { db.damaged = true; try { localStorage.setItem(KEY + '-damaged-' + Date.now(), raw); } catch (e) { /* no room */ } raw = null; } /* set unreadable progress aside; never save over the only copy */
+  }
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saveOK = true; } catch (e) { saveOK = false; } };
+  const save = () => { persist(); queueFolder(); };
   const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, off: {}, seen: {}, missed: [], drafts: {} });
+  Object.values(db.players).forEach(p => { Object.entries(newPlayer(p.name, p.av)).forEach(([k, v]) => { if (p[k] == null) p[k] = v; }); }); /* players saved by an earlier version */
   const me = () => db.players[db.active];
   const mine = p => p.dev[db.device] || (p.dev[db.device] = { points: 0, rounds: 0, tests: 0, fixed: 0, stats: {} });
   const tot = (p, k) => Object.values(p.dev).reduce((a, d) => a + (d[k] || 0), 0);
@@ -84,7 +88,10 @@
   function unpack(text) { /* Treat the code as untrusted: keep only known fields with sane values. */
     const m = String(text).trim().match(/(?:#add=)?([A-Za-z0-9_-]{20,})$/); if (!m) return null;
     let o; try { o = dec(m[1]); } catch (e) { return null; }
-    if (!o || o.v !== 1 || !/^[a-z0-9]{6,20}$/.test(o.id)) return null;
+    return o && o.v === 1 ? clean(o) : null;
+  }
+  function clean(o) {
+    if (!/^[a-z0-9]{6,20}$/.test(o.id)) return null;
     const int = (x, max) => Math.max(0, Math.min(max, Math.floor(Number(x)) || 0)), okKey = k => /^[a-z]+:[012]$/.test(k) && Object.hasOwn(SKILLS, k.split(':')[0]);
     const p = newPlayer(String(o.name || 'Player').slice(0, 20), AVATARS.some(a => a[0] === o.av) ? o.av : '🐻'); p.id = o.id;
     Object.entries(o.dev || {}).slice(0, 50).forEach(([d, x]) => { if (!/^[a-z0-9]{6,20}$/.test(d) || !x) return; const t = p.dev[d] = { points: int(x.points, 1e7), rounds: int(x.rounds, 1e6), tests: int(x.tests, 1e6), fixed: int(x.fixed, 1e6), stats: {} }; Object.entries(x.stats || {}).forEach(([k, s]) => { if (okKey(k) && Array.isArray(s)) t.stats[k] = [int(s[0], 1e6), int(s[1], 1e6)]; }); });
@@ -95,11 +102,79 @@
     Object.values(SS.official.ids).flat().forEach(i => { if (o.off && o.off[i]) p.off[i] = 1; });
     return p;
   }
-  function merge(p) {
+  function merge(p, made) {
     const q = db.players[p.id]; if (!q) { db.players[p.id] = p; return; }
+    SS.backup.combine(q, p, made);
     Object.entries(p.dev).forEach(([d, x]) => { const y = q.dev[d]; if (!y) { q.dev[d] = x; return; } ['points', 'rounds', 'tests', 'fixed'].forEach(k => { y[k] = Math.max(y[k], x[k]); }); Object.entries(x.stats).forEach(([k, s]) => { const t = y.stats[k] || [0, 0]; if (s[1] > t[1]) y.stats[k] = s; }); });
     Object.entries(p.stars).forEach(([k, v]) => { q.stars[k] = Math.max(q.stars[k] || 0, v); });
     Object.assign(q.badges, p.badges); Object.assign(q.wrote, p.wrote); Object.assign(q.off, p.off); q.days = [...new Set([...q.days, ...p.days])];
+  }
+
+  /* ---------- Backups ---------- */
+  const KEYS = 'sierra-stars-keys', copies = SS.backup.copies, ids = ALLWRITE.map(w => w.id);
+  const getKeys = () => { try { return JSON.parse(localStorage.getItem(KEYS)) || {}; } catch (e) { return {}; } };
+  const setKeys = k => { try { localStorage.setItem(KEYS, JSON.stringify(k)); return true; } catch (e) { return false; } };
+  const makeBackup = () => SS.backup.make(db, getKeys(), new Date());
+  function download(f, type) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([f.text], { type })); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+  const played = () => Object.values(db.players).some(p => tot(p, 'points') || Object.keys(p.drafts).length);
+  const ago = t => { const n = today() - dayNum(new Date(t)); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
+  const backupDue = () => played() && (!db.backup || today() - dayNum(new Date(db.backup)) >= 7);
+  const copyNow = async kind => { try { await copies.put(kind, JSON.stringify(db)); return true; } catch (e) { return false; } };
+  function readBackup(text) { const b = SS.backup.parse(text); b.players = b.players.map(o => { const p = clean(o); return p && SS.backup.extra(o, p, SKILLS, ids); }).filter(Boolean); if (!b.players.length) throw new Error('There are no players in this backup.'); return b; }
+  async function restore(b) { /* all or nothing: if it cannot be saved, put everything back */
+    await copyNow('restore'); const before = JSON.stringify(db);
+    try { b.players.forEach(p => merge(p, b.made)); if (!me()) db.active = db.players[b.active] ? b.active : b.players[0].id; delete db.damaged; if (b.made && !db.backup) db.backup = b.made; save(); } catch (e) { saveOK = false; }
+    if (!saveOK) { db = JSON.parse(before); persist(); return 'This browser could not save the backup. Nothing was changed.'; }
+    const k = getKeys(), all = { ...b.keys, ...k }; if (JSON.stringify(all) !== JSON.stringify(k)) setKeys(all);
+    return 'Done. The backup was combined with the progress on this device.';
+  }
+  function offerRestore(text) {
+    let b; try { b = readBackup(text); } catch (e) { $('#bmsg').textContent = e.message; return; }
+    const d = $('#tip'), n = p => Object.values(p.drafts).length;
+    d.innerHTML = `<h2>Restore this backup?</h2>${b.made ? `<p>Made on ${new Date(b.made).toLocaleString()}.</p>` : ''}<ul>${b.players.map(p => `<li><b>${esc(p.name)}</b>: ${starSum(p)} stars, ${c(tot(p, 'points'))} points, ${n(p)} ${n(p) === 1 ? 'piece' : 'pieces'} of writing, ${p.missed.length} in the Fix-it box</li>`).join('')}</ul><p>It will be combined with what is here. Stars and points never go down. If a piece of writing is different, both versions are kept.</p><div class="acts"><button class="btn" id="yes">Restore</button><button class="link" data-close>Cancel</button></div>`;
+    d.showModal(); $('#yes').onclick = async () => { $('#yes').disabled = true; const m = await restore(b); d.close(); redraw(); if ($('#bmsg')) { $('#bmsg').textContent = m; $('#bmsg').scrollIntoView({ block: 'center' }); } };
+  }
+  /* A folder the grown-up chose (Chrome and Edge on a computer or Chromebook). One file a day for each browser; old files are never deleted. */
+  let folder = null, folderOK = false, folderTimer, folderBusy = false;
+  const queueFolder = () => { if (folder && folderOK) { clearTimeout(folderTimer); folderTimer = setTimeout(writeFolder, 15000); } };
+  async function writeFolder() {
+    clearTimeout(folderTimer); folderTimer = 0; if (!folder || !played()) return false; if (folderBusy) { queueFolder(); return false; } folderBusy = true;
+    try { const f = makeBackup(), h = await folder.getFileHandle(f.name.replace('backup', 'auto').replace('.json', `-${db.device.slice(0, 4)}.json`), { create: true }), w = await h.createWritable(); await w.write(f.text); await w.close(); folderOK = true; db.backup = Date.now(); persist(); return true; } catch (e) { folderOK = false; return false; } finally { folderBusy = false; }
+  }
+  async function startBackups() {
+    try { if (raw && played()) { const id = 'day-' + today(); if (!await copies.get(id)) await copies.put('day', raw, id); } } catch (e) { /* this browser has no room or no support for copies */ }
+    try { if (played() && navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* optional */ }
+    try { folder = await copies.read('folder') || null; folderOK = !!folder && await folder.queryPermission({ mode: 'readwrite' }) === 'granted'; if (folderOK) await writeFolder(); } catch (e) { folderOK = false; }
+    if (['players', 'home', ''].includes(location.hash.slice(1)) && me() && !$('#tip').open && !$('#table').open && !$$('#kform input,#paste').some(x => x.value)) route(true);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && folderTimer) writeFolder(); });
+  const backupHTML = () => `<section class="send" id="backup"><h2>Back up everything</h2><p>${db.backup ? `Last backup: <b>${ago(db.backup)}</b>.` : '<b>No backup yet.</b>'} A backup file holds every player, with stars, points, writing, the Fix-it box, and the dictionary keys. Keep it somewhere private, such as your Google Drive.</p>
+      <div class="acts"><button class="btn" id="bsave">Save a backup file</button><button class="btn alt" id="bopen">Restore from a file</button><input type="file" id="bfile" accept=".json,application/json" hidden></div>
+      ${window.showDirectoryPicker ? `<h3>Automatic backup to a folder</h3><p>${!folder ? 'Choose a folder once, and the app saves a backup there on each day it is used.' : folderOK ? `On. Saving to the folder <b>${esc(folder.name)}</b>.` : `<b>Paused.</b> The browser needs your permission to use the folder <b>${esc(folder.name)}</b> again.`}</p><div class="acts">${folder && !folderOK ? '<button class="btn" id="fallow">Allow and back up now</button>' : ''}<button class="${folder ? 'link' : 'btn alt'}" id="fpick">${folder ? 'Choose another folder' : 'Choose a folder'}</button>${folder ? '<button class="link" id="foff">Turn off</button>' : ''}</div>` : ''}
+      <details><summary>Automatic copies on this device</summary><p>These help if something is deleted by mistake. They are erased if the browser's data is cleared, so save a backup file too.</p><div id="clist"></div></details><p id="bmsg" role="status"></p></section>`;
+  const redraw = () => { top(); if (location.hash === '#players') screens.players(); }; /* the child may have moved on while something slow finished */
+  function bindBackup() {
+    const say = m => { const x = $('#bmsg'); if (x) x.textContent = m; }, again = m => { redraw(); say(m); };
+    $('#bsave').onclick = () => { const f = makeBackup(); download(f, 'application/json'); db.backup = Date.now(); save(); again(`Saved as ${f.name} in your downloads. Check that it is there, then move it somewhere safe.`); };
+    $('#bopen').onclick = () => $('#bfile').click();
+    $('#bfile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (f.size > 3e7) { say('This file is too big to be a Sierra Stars backup.'); return; } let t; try { t = await f.text(); } catch (x) { say('This file could not be read.'); return; } offerRestore(t); };
+    const done = async ok => { again(ok ? 'Backup saved to the folder.' : 'The folder could not be used. Try another folder.'); };
+    if ($('#fpick')) $('#fpick').onclick = async () => { let h; try { h = await window.showDirectoryPicker({ id: 'sierra-stars', mode: 'readwrite' }); } catch (e) { if (e.name !== 'AbortError') say('The folder could not be opened.'); return; } const old = [folder, folderOK]; folder = h; if (!await writeFolder()) { [folder, folderOK] = old; done(false); return; } try { await copies.note('folder', h); done(true); } catch (e) { again('Backup saved, but the browser will not remember this folder.'); } };
+    if ($('#fallow')) $('#fallow').onclick = async () => { let ok = false; try { ok = await folder.requestPermission({ mode: 'readwrite' }) === 'granted' && await writeFolder(); } catch (e) { /* shown below */ } done(ok); };
+    if ($('#foff')) $('#foff').onclick = async () => { try { await copies.note('folder', null); } catch (e) { say('This could not be turned off. Try again.'); return; } folder = null; folderOK = false; again('Automatic backup is off. The files already saved are still in the folder.'); };
+    copies.all().then(a => { const l = $('#clist'); if (!l) return; l.innerHTML = a.length ? a.map(x => `<div class="offrow"><b>${new Date(x.made).toLocaleString()}</b><span>${{ day: 'Daily copy', restore: 'Before a restore', delete: 'Before a player was deleted' }[x.kind] || 'Copy'} <button class="link" data-copy="${esc(x.id)}">Restore</button></span></div>`).join('') : '<p>No copies yet. The first one is made the next time you open the app.</p>'; $$('[data-copy]', l).forEach(b => { b.onclick = async () => { try { const x = await copies.get(b.dataset.copy); offerRestore(JSON.stringify({ ...JSON.parse(x.text), made: x.made })); } catch (e) { say('This copy could not be read.'); } }; }); }).catch(() => { const l = $('#clist'); if (l) l.innerHTML = '<p>This browser does not allow automatic copies.</p>'; });
+  }
+
+  /* ---------- Dictionary keys ---------- */
+  const keysHTML = () => { const k = getKeys(), end = x => x ? `Saved, ending in <b>${esc(x.slice(-4))}</b>` : 'Not set'; return `<section class="send" id="keys"><h2>Dictionary</h2><p>With a free Merriam-Webster key, your child can select a word, or tap 📖 at the top, to see what it means. The word is sent to Merriam-Webster over the internet.</p>
+      <p>Elementary: ${end(k.e)}<br>Intermediate: ${end(k.i)}</p><form id="kform"><label for="k0">Elementary Dictionary key</label><input id="k0" autocomplete="off" autocapitalize="off" spellcheck="false"><label for="k1">Intermediate Dictionary key</label><input id="k1" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="acts"><button class="btn">Test and save</button>${k.e || k.i ? '<button type="button" class="link danger" id="koff">Remove the keys</button>' : ''}</div></form><p id="kmsg" role="status"></p></section>`; };
+  function bindKeys() {
+    const say = m => { const x = $('#kmsg'); if (x) x.textContent = m; }, again = m => { redraw(); say(m); };
+    $('#kform').onsubmit = async e => { e.preventDefault(); const a = $('#k0').value.trim(), b = $('#k1').value.trim(); if (!a && !b) { say('Paste at least one key first.'); return; } if ([a, b].some(x => x && !SS.backup.okKey(x))) { say('That does not look like a key. Copy it again from dictionaryapi.com.'); return; }
+      say('Testing with the word "habitat"…'); let got; try { got = await SS.tools.testKeys(a, b); } catch (x) { say(x.message === 'offline' ? 'The test needs the internet. Nothing was saved.' : 'Merriam-Webster is not answering right now. Nothing was saved. Try again later.'); return; }
+      const n = Object.keys(got).length, want = [a, b].filter(Boolean).length; if (!n) { say('Merriam-Webster did not accept that. Nothing was saved. Check that each key is for the Elementary or Intermediate Dictionary.'); return; }
+      if (!setKeys({ ...getKeys(), ...got })) { say('This browser is not letting the app save the keys.'); return; } again(`${n < want ? 'One key works and was saved. The other was not accepted.' : n === 2 ? 'Both keys work and are saved.' : 'The key works and is saved.'} Save a new backup file to include ${n === 1 ? 'it' : 'them'}.`); };
+    if ($('#koff')) $('#koff').onclick = () => { if (confirm('Remove the dictionary keys from this device?')) { localStorage.removeItem(KEYS); again('The keys were removed.'); } };
   }
 
   /* ---------- Sound and speech ---------- */
@@ -165,9 +240,10 @@
     return `<section class="track"><div class="thead"><h2>${title}</h2>${LEVELS.map((l, i) => `<span class="lv l${i}">${l[0]}<small>${l[1]} points each</small></span>`).join('')}</div>
       ${keys.map(k => `<div class="row"><button class="name" data-learn="${k}">${SKILLS[k][0]}<small>See a tip</small></button>${LEVELS.map((l, i) => `<button class="cell l${i}" data-play="${k}:${i}" aria-label="${SKILLS[k][0]}, ${l[0]}, ${p.stars[k + ':' + i] || 0} of 3 stars"><span class="mini">${l[0]}</span>${starRow(p.stars[k + ':' + i] || 0)}</button>`).join('')}</div>`).join('')}</section>`;
   }
+  const damagedHTML = () => db.damaged ? '<p class="warn">The saved progress on this device could not be read. It was set aside, not erased. To get stars back, restore a backup file or an automatic copy on the <a href="#players">players page</a>.</p>' : '';
   const screens = {
     welcome() {
-      app.innerHTML = `<main class="card narrow"><h1>Welcome to Sierra Stars</h1><p>Practice for the third grade state test, then climb past it. Every right answer earns points, and every good round earns stars.</p>
+      app.innerHTML = `<main class="card narrow"><h1>Welcome to Sierra Stars</h1><p>Practice for the third grade state test, then climb past it. Every right answer earns points, and every good round earns stars.</p>${damagedHTML()}
         <form id="new"><label for="nm">What should we call you?</label><input id="nm" maxlength="20" autocomplete="off" required placeholder="A nickname is great">
         <fieldset><legend>Pick an animal</legend><div class="avs">${AVATARS.filter(a => !a[1]).map((a, i) => `<label class="av"><input type="radio" name="av" value="${a[0]}" ${i ? '' : 'checked'}><span aria-label="${a[2]}">${a[0]}</span></label>`).join('')}</div></fieldset>
         <button class="btn">Start climbing</button></form><p class="fine">Everything is saved only on this device. ${Object.keys(db.players).length ? '<a href="#players">Go back to players</a>' : 'Already playing somewhere else? <a href="#players">Bring your stars here</a>'}</p></main>`;
@@ -178,6 +254,7 @@
       app.innerHTML = `<main><section class="hero">${scene(p)}<div class="hi"><h1>${tried ? 'Welcome back' : 'Hello'}, ${esc(p.name)}!</h1><p><b>${rank(p)[1]}</b>${nx ? `. ${c(nx[0] - tot(p, 'points'))} points to ${nx[1]}` : ''}${s > 1 ? `. ${s} days in a row 🔥` : ''}</p>
         <button class="btn go" data-play="${k}:${l}">${tried ? 'Next up' : 'Start with'}: ${SKILLS[k][0]}<small>${LEVELS[l][0]}</small></button></div></section>
         ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
+        ${backupDue() ? `<p class="due"><a href="#players">Grown-ups: ${db.backup ? `the last backup was ${ago(db.backup)}` : 'there is no backup yet'}. Save one now.</a></p>` : ''}
         <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>About 25 questions, no hints</span></button>
         <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#ways"><b>💡 Ways to solve</b><span>See 11 ways to do math</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
         ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
@@ -191,21 +268,24 @@
     players() {
       const p = me(), t = p && totals(p);
       app.innerHTML = `<main class="page"><h1>Players and progress</h1><div class="plist">${Object.values(db.players).map(x => `<button data-switch="${x.id}" class="${x.id === db.active ? 'sel' : ''}"><span aria-hidden="true">${x.av}</span><b>${esc(x.name)}</b><small>${starSum(x)} stars${x.id === db.active ? ', playing now' : ''}</small></button>`).join('')}<a href="#welcome"><b>Add a player</b></a></div>
-      ${p ? `<h2>How ${esc(p.name)} is doing</h2><p>${t.all ? `${c(t.right)} of ${c(t.all)} questions right on the first try (${Math.round(100 * t.right / t.all)}%), in ${c(tot(p, 'rounds'))} rounds and ${tot(p, 'tests')} practice tests.` : 'No questions answered yet.'}</p>
+      ${damagedHTML()}${p ? `<h2>How ${esc(p.name)} is doing</h2><p>${t.all ? `${c(t.right)} of ${c(t.all)} questions right on the first try (${Math.round(100 * t.right / t.all)}%), in ${c(tot(p, 'rounds'))} rounds and ${tot(p, 'tests')} practice tests.` : 'No questions answered yet.'}</p>
         ${t.all ? `<div class="scroll"><table class="report"><tr><th>Skill</th>${LEVELS.map(l => `<th>${l[0]}</th>`).join('')}</tr>${Object.keys(SKILLS).map(k => `<tr><th>${SKILLS[k][0]}</th>${[0, 1, 2].map(l => { const s = stat(p, k + ':' + l), v = s[1] ? Math.round(100 * s[0] / s[1]) : null; return `<td class="${v === null ? '' : v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo'}">${v === null ? '–' : `${v}%<small>${s[0]} of ${s[1]}</small>`}</td>`; }).join('')}</tr>`).join('')}</table></div>` : ''}
-        <h2>Play on another device</h2><p>Copy this link and open it on the other device. Stars and points from both places are combined. The Fix-it box and writing stay on this device.</p>
+        <h2>Play on another device</h2><p>Copy this link and open it on the other device. Stars and points from both places are combined. The link does not include writing, the Fix-it box, or dictionary keys. To move everything, use a backup file.</p>
         <div class="copy"><input id="code" readonly aria-label="Transfer link" value="${esc(location.href.split('#')[0] + '#add=' + pack(p))}"><button class="btn" id="copy">Copy link</button></div><p class="fine">The link contains this player's nickname and scores, so share it only with yourself.</p>` : ''}
         <h2>Bring stars to this device</h2><div class="copy"><input id="paste" aria-label="Paste a transfer link" placeholder="Paste the link here"><button class="btn" id="bring">Add</button></div><p id="msg" role="status"></p>
+        ${backupHTML()}${keysHTML()}
         <h2>Settings</h2><label class="check"><input type="checkbox" id="snd" ${db.sound ? 'checked' : ''}> Play sounds</label>${p ? `<button class="link danger" id="del">Delete ${esc(p.name)} from this device</button>` : ''}</main>`;
       if (p) { $('#copy').onclick = async () => { const i = $('#code'); try { await navigator.clipboard.writeText(i.value); } catch (e) { i.select(); document.execCommand('copy'); } $('#copy').textContent = 'Copied'; };
-        $('#del').onclick = () => { if (confirm(`Delete ${p.name} and all of their stars from this device? This cannot be undone.`)) { delete db.players[p.id]; db.active = Object.keys(db.players)[0] || null; save(); go(db.active ? 'players' : 'welcome'); } }; }
+        $('#del').onclick = async () => { const kept = await copyNow('delete'); if (confirm(`Delete ${p.name} and all of their stars from this device? ${kept ? 'You can get them back from "Automatic copies on this device" until newer copies replace this one.' : 'This cannot be undone.'}`)) { delete db.players[p.id]; db.active = Object.keys(db.players)[0] || null; save(); go(db.active ? 'players' : 'welcome'); } }; }
+      bindBackup(); bindKeys();
       $('#bring').onclick = () => bring($('#paste').value);
       $('#snd').onchange = e => { db.sound = e.target.checked; save(); };
     },
     writing() {
       const p = me();
-      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p><h2>Full writing tasks <small>like the real test, up to 130 points each</small></h2><p>Read two sources, answer three questions, and then write a full piece. On the real test you get one of these. It could be any kind.</p>${SS.ptasks.map(t => `<button class="prompt" data-pt="${t.id}"><b>${t.kind}: ${t.name}${p.wrote[t.id] ? ' ✓' : p.drafts[t.id] ? ' (started)' : ''}</b>${t.blurb}</button>`).join('')}<h2>Short writing practice</h2><p>One prompt at a time. Open a kind to see its topics, or let the app pick one for you.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2><button class="btn pick" data-pick="${l}">Pick one for me</button>${[...new Set(ws.map(w => w.kind))].map(k => { const g = ws.filter(w => w.kind === k); return `<details class="kind" data-kind="${l}${k}" ${openKinds.has(l + k) ? 'open' : ''}><summary>${k} <small>${g.filter(w => p.wrote[w.id]).length} of ${g.length} finished</small></summary>${g.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.name}${p.wrote[w.id] ? ' ✓' : p.drafts[w.id] ? ' (started)' : ''}</b>${w.prompt}</button>`).join('')}</details>`; }).join('')}`).join('')}</main>`;
-      $$('.kind').forEach(d => { d.ontoggle = () => openKinds[d.open ? 'add' : 'delete'](d.dataset.kind); });
+      app.innerHTML = `<main class="page"><h1>Writing desk</h1><p>The real test asks you to write too. Pick a prompt, write, then check your own work. It is a good idea to read it to a grown-up.</p><h2>Full writing tasks <small>like the real test, up to 130 points each</small></h2><p>Read two sources, answer three questions, and then write a full piece. On the real test you get one of these. It could be any kind.</p>${SS.ptasks.map(t => `<button class="prompt" data-pt="${t.id}"><b>${t.kind}: ${t.name}${p.wrote[t.id] ? ' ✓' : p.drafts[t.id] ? ' (started)' : ''}</b>${t.blurb}</button>`).join('')}<h2>Short writing practice</h2><p>One prompt at a time. Open a kind to see its topics, or let the app pick one for you.</p>${SS.ela.writing.map((ws, l) => `<h2 class="t${l}">${LEVELS[l][0]} <small>${[30, 60, 120][l]} points each</small></h2><button class="btn pick" data-pick="${l}">Pick one for me</button>${[...new Set(ws.map(w => w.kind))].map(k => { const g = ws.filter(w => w.kind === k); return `<details class="kind" data-kind="${l}${k}" ${openKinds.has(l + k) ? 'open' : ''}><summary>${k} <small>${g.filter(w => p.wrote[w.id]).length} of ${g.length} finished</small></summary>${g.map(w => `<button class="prompt" data-write="${w.id}"><b>${w.name}${p.wrote[w.id] ? ' ✓' : p.drafts[w.id] ? ' (started)' : ''}</b>${w.prompt}</button>`).join('')}</details>`; }).join('')}`).join('')}${(p.older || []).length ? `<h2>Other versions</h2><p>A backup had a different version of this writing, so both were kept.</p>${p.older.map((x, i) => `<details class="kind"><summary>${ALLWRITE.find(w => w.id === x.id).name} <small>${x.made ? `backup from ${new Date(x.made).toLocaleDateString()}` : 'other version'}</small></summary><div class="ex mine">${esc(typeof x.draft === 'string' ? x.draft : [x.draft.essay, ...x.draft.short, x.draft.notes].filter(Boolean).join('\n\n'))}</div><button class="btn alt" data-older="${i}">Use this version</button></details>`).join('')}` : ''}</main>`;
+      $$('[data-older]').forEach(b => { b.onclick = () => { const x = p.older[b.dataset.older], cur = p.drafts[x.id]; p.drafts[x.id] = x.draft; if (cur) p.older[b.dataset.older] = { id: x.id, made: 0, draft: cur }; else p.older.splice(b.dataset.older, 1); save(); go((SS.ptasks.some(t => t.id === x.id) ? 'pt-' : 'write-') + x.id); }; });
+      $$('.kind[data-kind]').forEach(d => { d.ontoggle = () => openKinds[d.open ? 'add' : 'delete'](d.dataset.kind); });
       $$('[data-pick]').forEach(b => { b.onclick = () => { const ws = SS.ela.writing[b.dataset.pick], left = ws.filter(w => !p.wrote[w.id]), from = left.length ? left : ws; go('write-' + from[Math.floor(Math.random() * from.length)].id); }; });
     },
     official() {
@@ -249,7 +329,7 @@
       <details><summary>Instructions for grown-ups</summary><ol><li>${canShareFile() ? 'Press <b>Send the file</b> and choose Mail, Messages, or another app. The file is attached for you.' : 'Press the button. The file is saved to your Downloads folder and a new email opens. <b>Attach the file yourself</b>, because a web page is not allowed to do that part.'}</li><li>Send it to the person who uses an AI chat. That can be you.</li><li>That person opens a new chat, attaches the file, and types: <b>Please follow the instructions in this file.</b></li><li>Read the answer first. Part 1 is for you, with scores out of 10. Part 2 is written for your child.</li></ol>
       <p><b>Which AI?</b> Tested with Claude Sonnet 5.6 and Claude Haiku 5.5. ChatGPT and others have not been tested yet, but the steps are the same.</p><p><b>Privacy:</b> the file does not include the player's nickname. Check the writing for real names or addresses before you send it. The email service and the AI company will receive what you send. The app itself sends nothing.</p><p>AI feedback can be wrong. It is a rough guide, not an official score.</p></details></section>`;
   function bindSend(make) {
-    const keep = f => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([f.text], { type: 'text/plain;charset=utf-8' })); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+    const keep = f => download(f, 'text/plain;charset=utf-8');
     const mail = f => { location.href = 'mailto:?subject=' + encodeURIComponent('Writing to assess') + '&body=' + encodeURIComponent(`Please attach the file "${f.name}" from the Downloads folder.\n\nTo assess it: open an AI chat, attach the file, and type "Please follow the instructions in this file."`); };
     $('#send').onclick = async () => { const f = make(); if (!f) return;
       if (canShareFile()) { try { await navigator.share({ files: [new File([f.text], f.name, { type: 'text/plain' })], title: 'Writing to assess' }); $('#smsg').textContent = 'Done. The steps for the next part are in the instructions below.'; return; } catch (e) { if (e.name === 'AbortError') { $('#smsg').textContent = 'Not sent. You can try again any time.'; return; } } }
@@ -315,7 +395,7 @@
 
   /* ---------- Asking a question ---------- */
   function ask() {
-    hush(); $$('.fall').forEach(x => x.remove()); const r = round, q = r.qs[r.i], test = r.kind === 'test'; r.tries = 0; r.done = false;
+    hush(); $$('.fall').forEach(x => x.remove()); const r = round, q = r.qs[r.i], test = r.kind === 'test'; r.tries = 0; r.done = false; dict.shut(); top();
     const s = q.set, showWords = s && (!s.listen || !canSpeak);
     const passage = s ? `<article class="passage" tabindex="0" aria-label="Passage"><h2>${s.title}</h2>${s.listen ? `<button class="btn play" id="play" ${canSpeak ? '' : 'hidden'}>▶ Play</button><p class="fine" id="lnote">${canSpeak ? 'Listen first. You can play it as many times as you like.' : 'This browser cannot read aloud, so ask someone to read this to you.'}</p>` : ''}<div id="words" ${showWords ? '' : 'hidden'}>${s.text}${s.v || ''}</div></article>` : '';
     let input;
@@ -394,29 +474,35 @@
     round = null; window.scrollTo(0, 0);
   }
 
+  /* ---------- Header tools: off in practice tests, and no dictionary while a Word Power question is open ---------- */
+  const testing = () => !!round && round.kind === 'test' && round.i < round.qs.length;
+  const wordsOK = () => { const k = getKeys(), q = round && round.qs[round.i]; return !!(k.e || k.i) && !testing() && !(q && q.skill === 'vocab'); };
+  const dict = SS.tools.dictionary({ keys: getKeys, allowed: wordsOK, speak: canSpeak ? speak : null });
+
   /* ---------- Shell ---------- */
-  function top() { const p = me(); $('#top').innerHTML = `<a class="logo" href="#home">Sierra <span>★</span> Stars</a>${p ? `<nav><a href="#rewards" class="count" aria-label="${starSum(p)} stars, ${tot(p, 'points')} points. Open rewards"><b>★ ${starSum(p)}</b><b>${c(tot(p, 'points'))} <small>points</small></b></a><a href="#players" class="who" aria-label="Players and progress"><span aria-hidden="true">${p.av}</span></a></nav>` : ''}`; }
+  function top() { const p = me(); $('#top').innerHTML = `<a class="logo" href="#home">Sierra <span>★</span> Stars</a>${p ? `<nav><a href="#rewards" class="count" aria-label="${starSum(p)} stars, ${tot(p, 'points')} points. Open rewards"><b>★ ${starSum(p)}</b><b>${c(tot(p, 'points'))} <small>points</small></b></a>${testing() ? '' : `<button class="tool" data-tool="times" aria-label="Multiplication table" title="Multiplication table"><b aria-hidden="true">3×4</b></button>${wordsOK() ? '<button class="tool" data-tool="words" aria-label="Dictionary" title="Dictionary"><span aria-hidden="true">📖</span></button>' : ''}`}<a href="#players" class="who" aria-label="Players and progress"><span aria-hidden="true">${p.av}</span></a></nav>` : ''}`; }
   function go(v) { if (location.hash === '#' + v) route(); else location.hash = v; }
   function bring(text) { const p = unpack(text); if (!p) { const m = $('#msg'); if (m) m.textContent = 'That link does not look right. Copy the whole link and try again.'; return false; } if (!confirm(`Add ${p.name} (${starSum(p)} stars, ${c(tot(p, 'points'))} points) to this device?`)) return false; merge(p); db.active = p.id; save(); go('home'); return true; }
-  function route() {
-    hush(); const h = location.hash.slice(1);
+  function route(still) {
+    hush(); dict.shut(); const h = location.hash.slice(1);
     if (h.startsWith('add=')) { const t = h; history.replaceState(null, '', '#players'); if (bring('#' + t)) return; }
     let v = location.hash.slice(1) || 'home'; if (v !== 'round') round = null;
     if (v.startsWith('write-') && me() && SS.ela.writing.flat().some(w => 'write-' + w.id === v)) { top(); writeOne(v.slice(6)); window.scrollTo(0, 0); return; }
     if (v.startsWith('pt-') && me() && SS.ptasks.some(t => 'pt-' + t.id === v)) { top(); fullTask(v.slice(3)); window.scrollTo(0, 0); return; }
     if (!Object.hasOwn(screens, v)) v = 'home'; if (!me() && v !== 'players') v = 'welcome';
-    top(); screens[v](); if (v !== 'round') window.scrollTo(0, 0);
+    top(); screens[v](); if (v !== 'round' && still !== true) window.scrollTo(0, 0);
   }
   function learn(k) { const d = $('#tip'), p = me(), l = [0, 1, 2].find(i => (p.stars[k + ':' + i] || 0) < 2) ?? 2; d.innerHTML = `<h2>${SKILLS[k][0]}</h2><p>${SKILLS[k][2]}</p><div class="ex"><b>Example</b><p>${SKILLS[k][3]}</p></div><div class="acts"><button class="btn" data-play="${k}:${l}">Practice ${LEVELS[l][0]}</button><button class="link" data-close>Close</button></div>`; d.showModal(); }
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.tool === 'times') { hush(); dict.shut(); SS.tools.openTable($('#table')); return; } if (d.tool === 'words') { dict.open(b); return; }
     if (d.play) { $('#tip').close(); const [k, l] = d.play.split(':'); startRound(k, +l); }
     else if (d.learn) learn(d.learn); else if ('close' in d) $('#tip').close();
     else if (d.test) startTest(d.test); else if ('fix' in d) startFix();
     else if (d.av) { me().av = d.av; save(); route(); } else if (d.switch) { db.active = d.switch; save(); go('home'); }
     else if (d.write) go('write-' + d.write); else if (d.pt) go('pt-' + d.pt);
   });
-  window.addEventListener('hashchange', route);
-  route();
+  window.addEventListener('hashchange', () => route());
+  route(); startBackups();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

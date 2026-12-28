@@ -58,6 +58,7 @@
     if (!isObj(v)) return null; const m = Array.isArray(v.match) ? v.match : [], s = Array.isArray(v.short) ? v.short : [];
     return { part: Math.max(1, int(v.part, 3)), notes: str(v.notes, 200000), match: t.match.map((_, i) => [0, 1].map(j => !!(m[i] && m[i][j]))), short: [0, 1].map(i => str(s[i], 200000)), essay: str(v.essay, 200000) };
   }
+  const okWord = w => typeof w === 'string' && w.length < 31 && /^[a-z]+(?:['-][a-z]+)*$/.test(w);
   /* The parts of a player that a transfer link leaves out. ids = every writing task that exists. */
   function extra(o, p, skills, ids) {
     if (Array.isArray(o.missed)) p.missed = o.missed.slice(0, 40).map(q => question(q, skills)).filter(Boolean);
@@ -65,6 +66,7 @@
     if (isObj(o.seen)) Object.keys(o.seen).slice(0, 3000).forEach(k => { if (/^[\w:/.-]{1,40}$/.test(k) && k !== '__proto__') p.seen[k] = int(o.seen[k], 1e5); });
     if (isObj(o.likes)) { p.likes = {}; Object.keys(SS.WAYS).forEach(k => { if (o.likes[k]) p.likes[k] = int(o.likes[k], 1e5); }); }
     if (typeof o.last === 'string' && Object.hasOwn(skills, o.last)) p.last = o.last;
+    if (Array.isArray(o.vocab)) p.vocab = o.vocab.slice(0, 3000).map(x => isObj(x) && okWord(x.w) && { w: x.w, at: int(x.at, 8e15), s: str(x.s, 400) }).filter(Boolean);
     if (Array.isArray(o.older)) p.older = o.older.slice(0, 200).map(x => isObj(x) && ids.includes(x.id) && { id: x.id, made: int(x.made, 8e15), draft: draft(x.id, x.draft) }).filter(x => x && x.draft);
     return p;
   }
@@ -80,6 +82,7 @@
     const k = x => safe(x.q + (x.v || '') + (x.set ? x.set.title : '')), had = new Set(q.missed.map(k));
     p.missed.forEach(x => { if (q.missed.length < 40 && !had.has(k(x))) { had.add(k(x)); q.missed.push(x); } });
     Object.keys(p.seen).forEach(i => { q.seen[i] = Math.max(q.seen[i] || 0, p.seen[i]); });
+    const mine = new Map(q.vocab.map(x => [x.w, x])); p.vocab.forEach(x => { const y = mine.get(x.w); if (!y) { mine.set(x.w, x); q.vocab.push(x); } else { y.at = Math.min(y.at, x.at); y.s = y.s || x.s; } });
     if (p.likes) { q.likes = q.likes || {}; Object.keys(p.likes).forEach(i => { q.likes[i] = Math.max(q.likes[i] || 0, p.likes[i]); }); }
   }
 

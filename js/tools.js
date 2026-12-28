@@ -69,10 +69,19 @@
     known.clear(); return out;
   }
   const SAY = { offline: 'You need the internet to look up words.', busy: 'The dictionary is not answering right now. Try again later.', key: 'The dictionary key is not working. Ask a grown-up to check it.' };
-  /* o: { keys(), allowed(), speak(text) or null } */
+  /* The sentence around a selection, so a saved word keeps the place it was found. */
+  function sentence(range) {
+    const n = range.commonAncestorContainer, el = (n.nodeType === 1 ? n : n.parentElement).closest('p,li,h1,h2,h3,th,td,label,summary,.exq,div'); if (!el) return '';
+    const pre = document.createRange(); pre.selectNodeContents(el); pre.setEnd(range.startContainer, range.startOffset); return around(el.textContent, pre.toString().length);
+  }
+  function around(text, at) {
+    const bits = []; (text.match(/[^.!?]+[.!?]*["”']?\s*|[.!?]+\s*/g) || [text]).forEach(b => { const last = bits[bits.length - 1]; if (last && /\b(Mr|Mrs|Ms|Dr|St)\.\s*$/.test(last)) bits[bits.length - 1] += b; else bits.push(b); });
+    let n = 0; const hit = bits.find(b => (n += b.length) > at) || ''; const s = hit.replace(/\s+/g, ' ').trim(); return s.includes(' ') && s.length < 400 ? s : '';
+  }
+  /* o: { keys(), allowed(), speak(text) or null, has(word), add(word, sentence) } */
   function dictionary(o) {
     const box = document.createElement('section'); box.id = 'dict'; box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Dictionary'); document.body.append(box);
-    let word = '', turn = 0, back = null;
+    let word = '', turn = 0, back = null, found = null; /* found: { w, s } when the word was selected on the page */
     const shut = () => { if (box.hidden) return; const inside = box.contains(document.activeElement); box.hidden = true; word = ''; turn++; if (inside && back && back.isConnected) back.focus(); back = null; };
     function place(r) {
       const w = box.offsetWidth, h = box.offsetHeight, W = document.documentElement.clientWidth, H = innerHeight, gap = matchMedia('(pointer:coarse)').matches ? 36 : 10; if (!r) { box.style.left = Math.max(8, W - w - 16) + 'px'; box.style.top = '70px'; return; }
@@ -80,32 +89,37 @@
       box.style.top = (r.bottom + gap + h <= H - 8 ? r.bottom + gap : r.top - gap - h >= 8 ? r.top - gap - h : Math.max(8, H - h - 8)) + 'px';
     }
     function frame(r) {
-      if (box.hidden || !box.firstChild) { box.innerHTML = `<div class="dtop"><form><input aria-label="Word to look up" placeholder="Type a word" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn">Look up</button></form><button type="button" class="dx" aria-label="Close the dictionary">✕</button></div><div class="dout" aria-live="polite"></div>`;
+      if (box.hidden || !box.firstChild) { box.innerHTML = `<div class="dtop"><form><input aria-label="Word to look up" placeholder="Type a word" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn">Look up</button></form><button type="button" class="dx" aria-label="Close the dictionary">✕</button></div><div class="dadd"></div><div class="dout" aria-live="polite"></div>`;
         box.querySelector('form').onsubmit = e => { e.preventDefault(); const w = oneWord(box.querySelector('input').value); if (w) find(w); else box.querySelector('.dout').innerHTML = '<p>Type one word, using only letters.</p>'; }; }
       box.hidden = false; place(r);
     }
-    async function find(w, r) {
-      word = w; const t = ++turn, out = box.querySelector('.dout'); box.querySelector('input').value = w; out.innerHTML = '<p>Looking it up…</p>';
+    async function render(w) { /* the definition as HTML, and whether the word may be collected */
       let html; try { const x = await lookup(w, o.keys());
         html = x.list.length ? x.list.map((e, i) => `<div class="dent"><h2>${esc(e.head)} ${e.kind ? `<small>${esc(e.kind)}</small>` : ''}${o.speak && !i ? '<button type="button" class="link" data-say aria-label="Hear it">🔊</button>' : ''}</h2>${e.defs.length ? `<ol>${e.defs.map(d => `<li>${esc(d)}</li>`).join('')}</ol>` : ''}${e.ex ? `<p class="dex">${esc(e.ex)}</p>` : ''}${e.see && !e.defs.length ? `<p>${esc(e.see[0])} <button type="button" class="link" data-find="${esc(e.see[1])}">${esc(e.see[1])}</button></p>` : ''}</div>`).join('')
           : x.hidden ? '<p>Ask a grown-up about this word.</p>' : `<p>That word is not in the dictionary.</p>${x.near.length ? `<p>Did you mean ${x.near.map(n => `<button type="button" class="link" data-find="${esc(n)}">${esc(n)}</button>`).join(' ')}</p>` : ''}`;
         if (x.book) html += `<p class="dby"><img src="mw-logo.png" width="50" height="50" alt="Merriam-Webster logo"><span>${BOOKS[x.book][1]}</span></p>`;
-      } catch (e) { html = `<p>${SAY[e.message] || SAY.busy}</p>`; }
-      if (t !== turn) return; out.innerHTML = html; out.scrollTop = 0; if (r) place(r); else if (box.offsetTop + box.offsetHeight > innerHeight) box.style.top = Math.max(8, innerHeight - box.offsetHeight - 8) + 'px';
+        return { html, ok: x.list.length > 0, hidden: !!x.hidden };
+      } catch (e) { return { html: `<p>${SAY[e.message] || SAY.busy}</p>`, ok: false, hidden: false }; }
     }
-    box.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('dx')) shut(); else if (b.dataset.find) { const w = oneWord(b.dataset.find); if (w) find(w); } else if ('say' in b.dataset) o.speak(box.querySelector('.dent h2').firstChild.textContent); };
+    function offer(w) { const d = box.querySelector('.dadd'), had = o.has(w); d.innerHTML = `<button type="button" class="btn alt" data-add ${had ? 'disabled' : ''}>${had ? 'Added to vocabulary ✓' : '＋ Add to vocabulary'}</button>`; }
+    async function find(w, r) {
+      word = w; box.querySelector('.dadd').innerHTML = ''; const t = ++turn, out = box.querySelector('.dout'); box.querySelector('input').value = w; out.innerHTML = '<p>Looking it up…</p>';
+      const x = await render(w);
+      if (t !== turn) return; out.innerHTML = x.html; if (x.ok || (found && found.w === w && !x.hidden)) offer(w); out.scrollTop = 0; if (r) place(r); else if (box.offsetTop + box.offsetHeight > innerHeight) box.style.top = Math.max(8, innerHeight - box.offsetHeight - 8) + 'px';
+    }
+    box.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('dx')) shut(); else if ('add' in b.dataset) { if (o.add(word, found && found.w === word ? found.s : '')) offer(word); else box.querySelector('.dadd').innerHTML = '<p>This word could not be saved.</p>'; } else if (b.dataset.find) { const w = oneWord(b.dataset.find); if (w) find(w); } else if ('say' in b.dataset) o.speak(box.querySelector('.dent h2').firstChild.textContent); };
     /* Selecting one word: double-click with a mouse, or press and hold on a touch screen. */
     let timer, down = false; const later = () => { clearTimeout(timer); timer = setTimeout(check, 350); };
     function check() {
       if (down) { later(); return; } const s = getSelection(); if (!s || s.isCollapsed || !s.rangeCount || !o.allowed()) return;
       const n = s.getRangeAt(0).commonAncestorContainer, el = n.nodeType === 1 ? n : n.parentElement; if (!el || !el.closest('#app,#dict .dout') || el.closest('input,textarea') || /\S\s+\S/.test(s.toString())) return;
-      const w = oneWord(s.toString()); if (!w || (!box.hidden && w === word)) return; if (el.closest('#dict')) { find(w); return; } const r = s.getRangeAt(0).getBoundingClientRect(); frame(r); find(w, r);
+      const w = oneWord(s.toString()); if (!w || (!box.hidden && w === word)) return; if (el.closest('#dict')) { find(w); return; } const r = s.getRangeAt(0).getBoundingClientRect(); found = { w, s: el.closest('.vdef') ? '' : sentence(s.getRangeAt(0)) }; frame(r); find(w, r);
     }
     document.addEventListener('selectionchange', later);
     document.addEventListener('pointerdown', e => { down = e.pointerType === 'mouse'; if (!box.hidden && !box.contains(e.target) && !e.target.closest('[data-tool]')) shut(); }, true);
     ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, () => { down = false; }, true));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
-    return { shut, open(from) { if (!box.hidden) { shut(); return; } box.innerHTML = ''; frame(); back = from; box.querySelector('input').focus(); } };
+    return { shut, render, show(w) { found = null; box.innerHTML = ''; frame(); find(w); }, open(from) { if (!box.hidden) { shut(); return; } box.innerHTML = ''; found = null; frame(); back = from; box.querySelector('input').focus(); } };
   }
-  SS.tools = { gate, openTable, digest, oneWord, dictionary, testKeys };
+  SS.tools = { gate, openTable, digest, oneWord, around, dictionary, testKeys };
 })(typeof window !== 'undefined' ? window : globalThis);

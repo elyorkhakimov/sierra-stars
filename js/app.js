@@ -64,7 +64,7 @@
   }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); saveOK = true; } catch (e) { saveOK = false; } };
   const save = () => { persist(); queueFolder(); };
-  const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, off: {}, seen: {}, missed: [], drafts: {} });
+  const newPlayer = (name, av) => ({ id: rid(), name, av, dev: {}, stars: {}, badges: {}, days: [], wrote: {}, off: {}, seen: {}, missed: [], drafts: {}, vocab: [] });
   Object.values(db.players).forEach(p => { Object.entries(newPlayer(p.name, p.av)).forEach(([k, v]) => { if (p[k] == null) p[k] = v; }); }); /* players saved by an earlier version */
   const me = () => db.players[db.active];
   const mine = p => p.dev[db.device] || (p.dev[db.device] = { points: 0, rounds: 0, tests: 0, fixed: 0, stats: {} });
@@ -131,7 +131,7 @@
   function offerRestore(text) {
     let b; try { b = readBackup(text); } catch (e) { $('#bmsg').textContent = e.message; return; }
     const d = $('#tip'), n = p => Object.values(p.drafts).length;
-    d.innerHTML = `<h2>Restore this backup?</h2>${b.made ? `<p>Made on ${new Date(b.made).toLocaleString()}.</p>` : ''}<ul>${b.players.map(p => `<li><b>${esc(p.name)}</b>: ${starSum(p)} stars, ${c(tot(p, 'points'))} points, ${n(p)} ${n(p) === 1 ? 'piece' : 'pieces'} of writing, ${p.missed.length} in the Fix-it box</li>`).join('')}</ul><p>It will be combined with what is here. Stars and points never go down. If a piece of writing is different, both versions are kept.</p><div class="acts"><button class="btn" id="yes">Restore</button><button class="link" data-close>Cancel</button></div>`;
+    d.innerHTML = `<h2>Restore this backup?</h2>${b.made ? `<p>Made on ${new Date(b.made).toLocaleString()}.</p>` : ''}<ul>${b.players.map(p => `<li><b>${esc(p.name)}</b>: ${starSum(p)} stars, ${c(tot(p, 'points'))} points, ${n(p)} ${n(p) === 1 ? 'piece' : 'pieces'} of writing, ${p.missed.length} in the Fix-it box, ${p.vocab.length} vocabulary ${p.vocab.length === 1 ? 'word' : 'words'}</li>`).join('')}</ul><p>It will be combined with what is here. Stars and points never go down. If a piece of writing is different, both versions are kept.</p><div class="acts"><button class="btn" id="yes">Restore</button><button class="link" data-close>Cancel</button></div>`;
     d.showModal(); $('#yes').onclick = async () => { $('#yes').disabled = true; const m = await restore(b); d.close(); redraw(); if ($('#bmsg')) { $('#bmsg').textContent = m; $('#bmsg').scrollIntoView({ block: 'center' }); } };
   }
   /* A folder the grown-up chose (Chrome and Edge on a computer or Chromebook). One file a day for each browser; old files are never deleted. */
@@ -148,7 +148,7 @@
     if (['players', 'home', ''].includes(location.hash.slice(1)) && me() && !$('#tip').open && !$('#table').open && !$$('#kform input,#paste').some(x => x.value)) route(true);
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && folderTimer) writeFolder(); });
-  const backupHTML = () => `<section class="send" id="backup"><h2>Back up everything</h2><p>${db.backup ? `Last backup: <b>${ago(db.backup)}</b>.` : '<b>No backup yet.</b>'} A backup file holds every player, with stars, points, writing, the Fix-it box, and the dictionary keys. Keep it somewhere private, such as your Google Drive.</p>
+  const backupHTML = () => `<section class="send" id="backup"><h2>Back up everything</h2><p>${db.backup ? `Last backup: <b>${ago(db.backup)}</b>.` : '<b>No backup yet.</b>'} A backup file holds every player, with stars, points, writing, vocabulary, the Fix-it box, and the dictionary keys. Keep it somewhere private, such as your Google Drive.</p>
       <div class="acts"><button class="btn" id="bsave">Save a backup file</button><button class="btn alt" id="bopen">Restore from a file</button><input type="file" id="bfile" accept=".json,application/json" hidden></div>
       ${window.showDirectoryPicker ? `<h3>Automatic backup to a folder</h3><p>${!folder ? 'Choose a folder once, and the app saves a backup there on each day it is used.' : folderOK ? `On. Saving to the folder <b>${esc(folder.name)}</b>.` : `<b>Paused.</b> The browser needs your permission to use the folder <b>${esc(folder.name)}</b> again.`}</p><div class="acts">${folder && !folderOK ? '<button class="btn" id="fallow">Allow and back up now</button>' : ''}<button class="${folder ? 'link' : 'btn alt'}" id="fpick">${folder ? 'Choose another folder' : 'Choose a folder'}</button>${folder ? '<button class="link" id="foff">Turn off</button>' : ''}</div>` : ''}
       <details><summary>Automatic copies on this device</summary><p>These help if something is deleted by mistake. They are erased if the browser's data is cleared, so save a backup file too.</p><div id="clist"></div></details><p id="bmsg" role="status"></p></section>`;
@@ -256,7 +256,7 @@
         ${saveOK ? '' : '<p class="warn">This browser is not letting the app save. Stars will be lost when you close the page. Turn off private browsing to keep them.</p>'}
         ${backupDue() ? `<p class="due"><a href="#players">Grown-ups: ${db.backup ? `the last backup was ${ago(db.backup)}` : 'there is no backup yet'}. Save one now.</a></p>` : ''}
         <div class="extras"><button data-test="math"><b>Math practice test</b><span>23 questions, no hints</span></button><button data-test="ela"><b>English practice test</b><span>About 25 questions, no hints</span></button>
-        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#ways"><b>💡 Ways to solve</b><span>See 11 ways to do math</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
+        <button data-fix ${p.missed.length ? '' : 'disabled'}><b>Fix-it box</b><span>${p.missed.length ? `${p.missed.length} to try again` : 'Empty. Nice!'}</span></button><a href="#vocabulary"><b>Vocabulary</b><span>${p.vocab.length ? `${p.vocab.length} ${p.vocab.length === 1 ? 'word' : 'words'} collected` : 'Collect new words'}</span></a><a href="#writing"><b>Writing desk</b><span>${Object.keys(p.wrote).length} of ${ALLWRITE.length} finished</span></a><a href="#ways"><b>💡 Ways to solve</b><span>See 11 ways to do math</span></a><a href="#official"><b>◆ Official examples</b><span>See real sample questions</span></a></div>
         ${table(p, MATH, 'Math')}${table(p, ELA, 'English')}</main>`;
     },
     rewards() {
@@ -270,7 +270,7 @@
       app.innerHTML = `<main class="page"><h1>Players and progress</h1><div class="plist">${Object.values(db.players).map(x => `<button data-switch="${x.id}" class="${x.id === db.active ? 'sel' : ''}"><span aria-hidden="true">${x.av}</span><b>${esc(x.name)}</b><small>${starSum(x)} stars${x.id === db.active ? ', playing now' : ''}</small></button>`).join('')}<a href="#welcome"><b>Add a player</b></a></div>
       ${damagedHTML()}${p ? `<h2>How ${esc(p.name)} is doing</h2><p>${t.all ? `${c(t.right)} of ${c(t.all)} questions right on the first try (${Math.round(100 * t.right / t.all)}%), in ${c(tot(p, 'rounds'))} rounds and ${tot(p, 'tests')} practice tests.` : 'No questions answered yet.'}</p>
         ${t.all ? `<div class="scroll"><table class="report"><tr><th>Skill</th>${LEVELS.map(l => `<th>${l[0]}</th>`).join('')}</tr>${Object.keys(SKILLS).map(k => `<tr><th>${SKILLS[k][0]}</th>${[0, 1, 2].map(l => { const s = stat(p, k + ':' + l), v = s[1] ? Math.round(100 * s[0] / s[1]) : null; return `<td class="${v === null ? '' : v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo'}">${v === null ? '–' : `${v}%<small>${s[0]} of ${s[1]}</small>`}</td>`; }).join('')}</tr>`).join('')}</table></div>` : ''}
-        <h2>Play on another device</h2><p>Copy this link and open it on the other device. Stars and points from both places are combined. The link does not include writing, the Fix-it box, or dictionary keys. To move everything, use a backup file.</p>
+        <h2>Play on another device</h2><p>Copy this link and open it on the other device. Stars and points from both places are combined. The link does not include writing, vocabulary, the Fix-it box, or dictionary keys. To move everything, use a backup file.</p>
         <div class="copy"><input id="code" readonly aria-label="Transfer link" value="${esc(location.href.split('#')[0] + '#add=' + pack(p))}"><button class="btn" id="copy">Copy link</button></div><p class="fine">The link contains this player's nickname and scores, so share it only with yourself.</p>` : ''}
         <h2>Bring stars to this device</h2><div class="copy"><input id="paste" aria-label="Paste a transfer link" placeholder="Paste the link here"><button class="btn" id="bring">Add</button></div><p id="msg" role="status"></p>
         ${backupHTML()}${keysHTML()}
@@ -287,6 +287,16 @@
       $$('[data-older]').forEach(b => { b.onclick = () => { const x = p.older[b.dataset.older], cur = p.drafts[x.id]; p.drafts[x.id] = x.draft; if (cur) p.older[b.dataset.older] = { id: x.id, made: 0, draft: cur }; else p.older.splice(b.dataset.older, 1); save(); go((SS.ptasks.some(t => t.id === x.id) ? 'pt-' : 'write-') + x.id); }; });
       $$('.kind[data-kind]').forEach(d => { d.ontoggle = () => openKinds[d.open ? 'add' : 'delete'](d.dataset.kind); });
       $$('[data-pick]').forEach(b => { b.onclick = () => { const ws = SS.ela.writing[b.dataset.pick], left = ws.filter(w => !p.wrote[w.id]), from = left.length ? left : ws; go('write-' + from[Math.floor(Math.random() * from.length)].id); }; });
+    },
+    vocabulary() {
+      const p = me(), k = getKeys(), list = [...p.vocab].sort(vsort === 'az' ? (a, b) => a.w.localeCompare(b.w) : (a, b) => b.at - a.at || a.w.localeCompare(b.w));
+      const mark = x => { const i = x.s.toLowerCase().replace(/’/g, "'").indexOf(x.w); return i < 0 ? esc(x.s) : `${esc(x.s.slice(0, i))}<b>${esc(x.s.slice(i, i + x.w.length))}</b>${esc(x.s.slice(i + x.w.length))}`; };
+      app.innerHTML = `<main class="page"><h1>Vocabulary</h1>${list.length ? `<p>You have collected <b>${list.length} ${list.length === 1 ? 'word' : 'words'}</b>. Can you say what each one means before you open it?</p><div class="acts sort" role="group" aria-label="Sort the words"><button class="btn ${vsort === 'new' ? '' : 'alt'}" data-sort="new" aria-pressed="${vsort === 'new'}">Newest first</button><button class="btn ${vsort === 'az' ? '' : 'alt'}" data-sort="az" aria-pressed="${vsort === 'az'}">A to Z</button></div>` : `<p>No words yet. ${k.e || k.i ? 'When you meet a new word, double-click it, or press and hold it. Then tap <b>Add to vocabulary</b>.' : 'A grown-up needs to set up the dictionary first, on the <a href="#players">players page</a>.'}</p>`}
+        ${list.map(x => `<details class="kind wayrow vword" data-w="${esc(x.w)}"><summary>${esc(x.w)} <small>${x.at ? new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''}</small></summary>${x.s ? `<p class="vfrom">You found it here: ${mark(x)}</p>` : ''}<div class="vdef dout" aria-live="polite"></div><button class="link danger" data-drop>Remove this word</button></details>`).join('')}</main>`;
+      $$('[data-sort]').forEach(b => { b.onclick = () => { vsort = b.dataset.sort; screens.vocabulary(); $(`[data-sort=${vsort}]`).focus(); }; });
+      $$('.vword').forEach(d => { const w = d.dataset.w, out = $('.vdef', d); let state = '';
+        d.ontoggle = async () => { if (!d.open || state) return; if (!k.e && !k.i) { out.innerHTML = '<p>A grown-up needs to set up the dictionary to show what it means.</p>'; return; } state = 'busy'; out.innerHTML = '<p>Looking it up…</p>'; const r = await dict.render(w); out.innerHTML = r.html; state = r.ok ? 'done' : ''; };
+        d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('say' in b.dataset) speak(w); else if (b.dataset.find) dict.show(b.dataset.find.toLowerCase()); else if ('drop' in b.dataset && confirm(`Remove "${w}" from your vocabulary?`)) { p.vocab = p.vocab.filter(x => x.w !== w); save(); screens.vocabulary(); } }; });
     },
     official() {
       const p = me(), list = keys => keys.map(k => `<div class="offrow"><b>${SKILLS[k][0]}</b><span>${SS.official.ids[k].map((id, i) => `<a href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer" data-off="${id}" aria-label="${SKILLS[k][0]}, official example ${i + 1}${p.off[id] ? ', tried' : ''}">◆ ${i + 1}${p.off[id] ? ' ✓' : ''}</a>`).join('')}</span></div>`).join('');
@@ -306,7 +316,7 @@
     },
     round: () => round ? ask() : go('home')
   };
-  const openKinds = new Set();
+  const openKinds = new Set(); let vsort = 'new';
   /* The "show me one like this" drawer: a different problem, solved one step at a time. It never changes points or stars. */
   const helpHTML = label => `<details class="help"><summary>💡 ${label}</summary><div class="helpin"></div></details>`;
   function bindHelp(q, intro) {
@@ -477,7 +487,8 @@
   /* ---------- Header tools: off in practice tests, and no dictionary while a Word Power question is open ---------- */
   const testing = () => !!round && round.kind === 'test' && round.i < round.qs.length;
   const wordsOK = () => { const k = getKeys(), q = round && round.qs[round.i]; return !!(k.e || k.i) && !testing() && !(q && q.skill === 'vocab'); };
-  const dict = SS.tools.dictionary({ keys: getKeys, allowed: wordsOK, speak: canSpeak ? speak : null });
+  const dict = SS.tools.dictionary({ keys: getKeys, allowed: wordsOK, speak: canSpeak ? speak : null,
+    has: w => !!me() && me().vocab.some(x => x.w === w), add: (w, s) => { const p = me(); if (!p) return false; if (!p.vocab.some(x => x.w === w)) { p.vocab.push({ w, at: Date.now(), s: s || '' }); save(); if (!saveOK) { p.vocab.pop(); return false; } } return true; } });
 
   /* ---------- Shell ---------- */
   function top() { const p = me(); $('#top').innerHTML = `<a class="logo" href="#home">Sierra <span>★</span> Stars</a>${p ? `<nav><a href="#rewards" class="count" aria-label="${starSum(p)} stars, ${tot(p, 'points')} points. Open rewards"><b>★ ${starSum(p)}</b><b>${c(tot(p, 'points'))} <small>points</small></b></a>${testing() ? '' : `<button class="tool" data-tool="times" aria-label="Multiplication table" title="Multiplication table"><b aria-hidden="true">3×4</b></button>${wordsOK() ? '<button class="tool" data-tool="words" aria-label="Dictionary" title="Dictionary"><span aria-hidden="true">📖</span></button>' : ''}`}<a href="#players" class="who" aria-label="Players and progress"><span aria-hidden="true">${p.av}</span></a></nav>` : ''}`; }

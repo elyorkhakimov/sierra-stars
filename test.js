@@ -61,6 +61,7 @@ SS.ela.writing.forEach((ws, l) => ws.forEach(w => {
 }));
 SS.ptasks.forEach(w => { if (/undefined|\[object/.test(SS.assess.file(w, 0, 'My writing.', { short: ['a', 'b'], matchRight: 3 }))) fail(w.id, 'full task file'); });
 /* Header tools and backups */
+{ const t = 'Tomas ran home. Mr. Bell saw the otters swim! Then it rained.'; if (SS.tools.around(t, t.indexOf('otters')) !== 'Mr. Bell saw the otters swim!' || SS.tools.around(t, 0) !== 'Tomas ran home.' || SS.tools.around('kelp', 0) !== '') fail('vocabulary', 'sentence'); }
 for (let i = 0; i < 5000; i++) { const g = SS.tools.gate(), m = g.q.match(/\d+/g).map(Number); if (m.length !== 2 || g.a < 1 || ![m[0] + m[1], m[0] - m[1]].includes(g.a) || /undefined/.test(g.q)) fail('gate', 'bad story', g); }
 for (const [a, b] of [['Habitat ', 'habitat'], ['“fox’s”', 'fox'], ['well-known,', 'well-known'], ['two words', null], ['42', null], ['a', null], ["don't", "don't"]]) if (SS.tools.oneWord(a) !== b) fail('oneWord', a + ' gave ' + SS.tools.oneWord(a));
 { const E = (id, x) => ({ meta: { id, stems: [id.replace(/:.*/, '')], offensive: false }, hwi: { hw: 'run' }, fl: 'verb', shortdef: ['to go {it}fast{/it}'], ...x });

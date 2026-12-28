@@ -208,7 +208,7 @@
   function planOfficial(r) { const p = me(), left = SS.official.ids[r.skill].filter(i => !p.off[i]); if (r.level !== 0 || !left.length || navigator.onLine === false || Math.random() > .5) return; r.official = pick(left); r.officialAt = r.qs[0].set ? r.qs.length : 4; }
   const offTag = '<p class="tag off">◆ Official example</p>';
   function officialCard() {
-    const r = round, id = r.official; r.official = null; hush();
+    const r = round, id = r.official; r.official = null; hush(); doodle.reset();
     app.innerHTML = `<main class="card narrow">${offTag}<h1>Try a real sample question</h1><p>This one was written by the people who make the state test. It opens on their website in a new tab, so you can see what the real test looks like.</p><p>Answer it there, then come back here.</p><div class="acts"><a class="btn" id="offgo" href="${SS.official.url(id)}" target="_blank" rel="noopener noreferrer">Open the official question</a><button class="link" id="offskip">Skip</button></div><div class="acts"><button class="btn alt" id="offdone" hidden>I tried it! +10 points</button></div><p class="fine">It does not change your stars for this round.</p></main>`;
     const next = () => { r.i < r.qs.length ? ask() : finish(); }; window.scrollTo(0, 0);
     $('#offgo').onclick = () => { $('#offdone').hidden = false; }; $('#offskip').onclick = next;
@@ -405,7 +405,7 @@
 
   /* ---------- Asking a question ---------- */
   function ask() {
-    hush(); $$('.fall').forEach(x => x.remove()); const r = round, q = r.qs[r.i], test = r.kind === 'test'; r.tries = 0; r.done = false; dict.shut(); top();
+    hush(); $$('.fall').forEach(x => x.remove()); const r = round, q = r.qs[r.i], test = r.kind === 'test'; r.tries = 0; r.done = false; dict.shut(); doodle.reset(); top();
     const s = q.set, showWords = s && (!s.listen || !canSpeak);
     const passage = s ? `<article class="passage" tabindex="0" aria-label="Passage"><h2>${s.title}</h2>${s.listen ? `<button class="btn play" id="play" ${canSpeak ? '' : 'hidden'}>▶ Play</button><p class="fine" id="lnote">${canSpeak ? 'Listen first. You can play it as many times as you like.' : 'This browser cannot read aloud, so ask someone to read this to you.'}</p>` : ''}<div id="words" ${showWords ? '' : 'hidden'}>${s.text}${s.v || ''}</div></article>` : '';
     let input;
@@ -415,10 +415,10 @@
     else if (q.t === 'num') input = `<div class="nums"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Your answer" maxlength="9">${q.unit ? `<span>${q.unit}</span>` : ''}</div>`;
     else if (q.t === 'frac') input = `<div class="fin"><input id="n" inputmode="numeric" autocomplete="off" aria-label="Top number" maxlength="4"><hr><input id="d" inputmode="numeric" autocomplete="off" aria-label="Bottom number" maxlength="4"></div>`;
     else input = `<table class="tf"><tr><td></td>${q.cols.map(x => `<th>${x}</th>`).join('')}</tr>${q.rows.map((x, i) => `<tr><th>${x}</th>${q.cols.map((y, j) => `<td><label><input type="radio" name="g${i}" value="${j}" aria-label="${y}"></label></td>`).join('')}</tr>`).join('')}</table>`;
-    app.innerHTML = `<main class="round ${s ? 'split' : ''}"><div class="bar"><button class="link" id="quit">Leave</button><div class="prog" role="progressbar" aria-label="Question ${r.i + 1} of ${r.qs.length}" aria-valuemin="0" aria-valuemax="${r.qs.length}" aria-valuenow="${r.i}">${r.qs.map((_, i) => `<i class="${i < r.i ? (test ? 'done' : r.marks[i] === 1 ? 'ok' : r.marks[i] ? 'half' : 'no') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><span>${r.i + 1} of ${r.qs.length}</span></div>
+    app.innerHTML = `<main class="round ${s ? 'split' : ''}"><div class="bar"><button class="link" id="quit">Leave</button><div class="prog" role="progressbar" aria-label="Question ${r.i + 1} of ${r.qs.length}" aria-valuemin="0" aria-valuemax="${r.qs.length}" aria-valuenow="${r.i}">${r.qs.map((_, i) => `<i class="${i < r.i ? (test ? 'done' : r.marks[i] === 1 ? 'ok' : r.marks[i] ? 'half' : 'no') : i === r.i ? 'now' : ''}"></i>`).join('')}</div><span>${r.i + 1} of ${r.qs.length}</span><button class="scrib" id="scrib"><span aria-hidden="true">✏️</span> Scribble</button></div>
       ${passage}<form class="q card" novalidate><p class="tag l${q.level}">${SKILLS[q.skill][0]}${test ? '' : ', ' + LEVELS[q.level][0]}</p><h1 class="prompt-text" tabindex="-1">${q.q}</h1>${canSpeak && !(s && !s.listen) ? '<button type="button" class="link say" id="say">🔊 Read it to me</button>' : ''}${q.v || ''}${input}<div id="fb" role="status"></div><div class="acts"><button class="btn" id="ok">${test ? 'Next' : 'Check'}</button></div>${test ? '' : helpHTML('Show me how to solve one like this')}</form></main>`;
     if (!test) bindHelp(q, 'This is a <b>different</b> problem. Using it does not take away any points.');
-    window.scrollTo(0, 0); const f = $('form.q');
+    window.scrollTo(0, 0); const f = $('form.q'); $('#scrib').onclick = () => { dict.shut(); doodle.open($('#scrib')); };
     f.onsubmit = e => { e.preventDefault(); r.done ? advance() : submit(q); };
     f.oninput = () => { if (!r.done) $$('.miss', f).forEach(x => x.classList.remove('miss')); };
     $('#quit').onclick = () => { if (r.i === 0 || confirm(test ? 'Leave the practice test? Your answers will not be saved.' : 'Leave this round? You keep your points, but the round will not earn stars.')) { round = null; hush(); go('home'); } };
@@ -460,7 +460,7 @@
   function advance() { round.i++; if (round.official && round.i === round.officialAt) { officialCard(); return; } round.i < round.qs.length ? ask() : finish(); }
   function endHTML(b, before) { const p = me(), un = AVATARS.filter(a => a[1] > before && a[1] <= starSum(p)); return [...b.map(x => `<li><span aria-hidden="true">${x[1]}</span> New badge: <b>${x[2]}</b></li>`), ...un.map(a => `<li><span aria-hidden="true">${a[0]}</span> New animal: <b>${a[2]}</b></li>`)].join(''); }
   function finish() {
-    hush(); const r = round, p = me(), score = r.marks.reduce((a, b) => a + b, 0) / r.marks.length, before = starSum(p), ones = r.marks.filter(x => x === 1).length; mine(p).rounds++;
+    hush(); doodle.reset(); const r = round, p = me(), score = r.marks.reduce((a, b) => a + b, 0) / r.marks.length, before = starSum(p), ones = r.marks.filter(x => x === 1).length; mine(p).rounds++;
     if (r.kind === 'fix') { const b = newBadges(p); save(); top(); const fixed = r.marks.filter(x => x).length; app.innerHTML = `<main class="card narrow end"><h1>You fixed ${fixed} of ${r.marks.length}!</h1><p>Going back to hard questions is how you get stronger.</p><p class="pts">+${r.pts} points</p><ul class="won">${endHTML(b, before)}</ul><div class="acts">${p.missed.length ? '<button class="btn" data-fix>Keep fixing</button>' : ''}<a class="link" href="#home">Back to the trail</a></div></main>`; round = null; return; }
     const st = score >= .9 ? 3 : score >= .8 ? 2 : score >= .6 ? 1 : 0, k = r.skill + ':' + r.level, best = p.stars[k] || 0; p.stars[k] = Math.max(best, st); p.last = r.skill;
     const b = newBadges(p); save(); top(); if (st) chime([523, 659, 784, 1047].slice(0, st + 1));
@@ -472,7 +472,7 @@
     round = null;
   }
   function finishTest() {
-    hush(); const r = round, p = me(), before = starSum(p), n = r.marks.filter(x => x).length, by = {}; r.pts = n * 10;
+    hush(); doodle.reset(); const r = round, p = me(), before = starSum(p), n = r.marks.filter(x => x).length, by = {}; r.pts = n * 10;
     r.qs.forEach((q, i) => { record(q, !!r.marks[i]); if (!r.marks[i]) keepMissed(q); const t = by[q.skill] || (by[q.skill] = [0, 0]); t[1]++; t[0] += r.marks[i]; });
     const d = mine(p); d.points += r.pts; d.tests++; const b = newBadges(p); save(); top(); chime([523, 659, 784]);
     const pct = Math.round(100 * n / r.qs.length), weak = Object.entries(by).filter(x => x[1][0] < x[1][1]).sort((a, z) => a[1][0] / a[1][1] - z[1][0] / z[1][1])[0], miss = r.qs.map((q, i) => [q, i]).filter(x => !r.marks[x[1]]);
@@ -487,6 +487,7 @@
   /* ---------- Header tools: off in practice tests, and no dictionary while a Word Power question is open ---------- */
   const testing = () => !!round && round.kind === 'test' && round.i < round.qs.length;
   const wordsOK = () => { const k = getKeys(), q = round && round.qs[round.i]; return !!(k.e || k.i) && !testing() && !(q && q.skill === 'vocab'); };
+  const doodle = SS.doodle();
   const dict = SS.tools.dictionary({ keys: getKeys, allowed: wordsOK, speak: canSpeak ? speak : null,
     has: w => !!me() && me().vocab.some(x => x.w === w), add: (w, s) => { const p = me(); if (!p) return false; if (!p.vocab.some(x => x.w === w)) { p.vocab.push({ w, at: Date.now(), s: s || '' }); save(); if (!saveOK) { p.vocab.pop(); return false; } } return true; } });
 
@@ -495,7 +496,7 @@
   function go(v) { if (location.hash === '#' + v) route(); else location.hash = v; }
   function bring(text) { const p = unpack(text); if (!p) { const m = $('#msg'); if (m) m.textContent = 'That link does not look right. Copy the whole link and try again.'; return false; } if (!confirm(`Add ${p.name} (${starSum(p)} stars, ${c(tot(p, 'points'))} points) to this device?`)) return false; merge(p); db.active = p.id; save(); go('home'); return true; }
   function route(still) {
-    hush(); dict.shut(); const h = location.hash.slice(1);
+    hush(); dict.shut(); doodle.reset(); const h = location.hash.slice(1);
     if (h.startsWith('add=')) { const t = h; history.replaceState(null, '', '#players'); if (bring('#' + t)) return; }
     let v = location.hash.slice(1) || 'home'; if (v !== 'round') round = null;
     if (v.startsWith('write-') && me() && SS.ela.writing.flat().some(w => 'write-' + w.id === v)) { top(); writeOne(v.slice(6)); window.scrollTo(0, 0); return; }

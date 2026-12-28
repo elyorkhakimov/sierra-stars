@@ -15,6 +15,8 @@ Math and English practice for California third graders. It covers the skills on 
 
 Stuck on a times fact? Tap **3×4** at the top and solve a small story problem to open the multiplication table. If a grown-up has set up the dictionary, select a word (double-click, or press and hold) or tap 📖 to see what it means. Tap **Add to vocabulary** to collect it. The **Vocabulary** page keeps each word with the sentence it came from, sorted by newest or A to Z.
 
+Need scratch paper? Tap **Scribble** above a question to write on it. One finger draws and two fingers scroll. **Close** puts the pen away and keeps your notes on the page. They disappear at the next question and are never saved.
+
 Not sure how a skill works? Press **See a tip** under its name.
 
 ### For grown-ups
@@ -51,4 +53,4 @@ The app has no accounts, ads or trackers. The ◆ official example links open th
 
 ## Changing the questions
 
-There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js`, `js/ela-more.js` and `js/prompts.js`. Full writing tasks are in `js/ptasks.js`. Links to official examples are in `js/official.js`. Backups are in `js/backup.js`, and the multiplication table and dictionary are in `js/tools.js`. Run `node test.js` after a change.
+There is no build step. Math templates are in `js/math.js`. Passages, English questions and writing prompts are in `js/ela.js`, `js/ela-more.js` and `js/prompts.js`. Full writing tasks are in `js/ptasks.js`. Links to official examples are in `js/official.js`. Backups are in `js/backup.js`, and the multiplication table and dictionary are in `js/tools.js`. Scribbling is in `js/doodle.js`. Run `node test.js` after a change.
